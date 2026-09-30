@@ -1,0 +1,18 @@
+# Xcode user files
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# Build files
+DerivedData/
+build/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Secrets (API keys, etc.)
+Secrets.xcconfig
