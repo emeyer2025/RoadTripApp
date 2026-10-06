@@ -9,25 +9,23 @@ import SwiftUI
 import MapKit
 
 struct TripMapView: View {
-    @StateObject private var locationManager = LocationManager()
-    @State private var stops = Stop.samples
-    @State private var selectedID: Stop.ID?
+    @State private var viewModel = TripMapViewModel()
 
     var body: some View {
-        Map(selection: $selectedID) {
+        Map(selection: $viewModel.selectedID) {
             UserAnnotation()
 
-            ForEach(stops) { stop in
+            ForEach(viewModel.stops) { stop in
                 Marker(stop.name, systemImage: stop.icon, coordinate: stop.coordinate)
                     .tint(stop.color)
                     .tag(stop.id)
             }
         }
         .onAppear {
-            locationManager.requestPermission()
+            viewModel.onAppear()
         }
         .safeAreaInset(edge: .bottom) {
-            if let stop = stops.first(where: { $0.id == selectedID }) {
+            if let stop = viewModel.selectedStop {
                 StopCard(stop: stop)
                     .background(.regularMaterial, in: .rect(cornerRadius: 16))
                     .padding()

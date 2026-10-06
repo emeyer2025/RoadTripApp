@@ -6,13 +6,15 @@
 //
 
 import CoreLocation
+import Observation
 
 @MainActor
-class LocationManager: NSObject, ObservableObject {
+@Observable
+class LocationManager: NSObject {
     private let manager = CLLocationManager()
 
-    @Published var currentLocation: CLLocationCoordinate2D?
-    @Published var authorizationStatus: CLAuthorizationStatus
+    var currentLocation: CLLocationCoordinate2D?
+    var authorizationStatus: CLAuthorizationStatus
 
     override init() {
         authorizationStatus = manager.authorizationStatus
