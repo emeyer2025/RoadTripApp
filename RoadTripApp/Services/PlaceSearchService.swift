@@ -26,7 +26,8 @@ struct PlaceSearchService {
                           categories: [MKPointOfInterestCategory]? = nil,
                           in visibleRegion: MKCoordinateRegion?) async throws -> [MKMapItem] {
         let request = makeRequest(query: query, categories: categories)
-        request.resultTypes = categories == nil ? [.pointOfInterest, .address] : .pointOfInterest
+        let hasCategories = !(categories ?? []).isEmpty
+        request.resultTypes = hasCategories ? .pointOfInterest : [.pointOfInterest, .address]
         if let visibleRegion {
             request.region = visibleRegion
         }
