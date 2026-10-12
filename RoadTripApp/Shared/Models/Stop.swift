@@ -6,7 +6,7 @@
 //
 
 import CoreLocation
-import SwiftUICore
+import SwiftUI
 
 struct Stop: Identifiable {
     let id = UUID()

@@ -13,6 +13,8 @@ import Observation
 final class TripMapViewModel {
     var stops: [Stop] = Stop.samples
     var selectedID: Stop.ID?
+    var isShowingFilters = false
+    var isShowingStopDetail = false
 
     private let locationManager = LocationManager()
 
