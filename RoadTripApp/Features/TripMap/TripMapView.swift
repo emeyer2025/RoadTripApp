@@ -16,8 +16,8 @@ struct TripMapView: View {
             UserAnnotation()
 
             ForEach(viewModel.stops) { stop in
-                Marker(stop.name, systemImage: stop.icon, coordinate: stop.coordinate)
-                    .tint(stop.color)
+                Marker(stop.name, systemImage: stop.category.icon, coordinate: stop.coordinate)
+                    .tint(stop.category.color)
                     .tag(stop.id)
             }
         }

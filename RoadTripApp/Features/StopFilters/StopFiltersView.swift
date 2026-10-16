@@ -15,12 +15,12 @@ struct StopFiltersView: View {
     var body: some View {
         Form {
             Section("Show me") {
-                ForEach(viewModel.allCategories, id: \.self) { category in
+                ForEach(StopCategory.allCases) { category in
                     Button {
                         viewModel.toggle(category)
                     } label: {
                         HStack {
-                            Text(category.capitalized)
+                            Label(category.displayName, systemImage: category.icon)
                             Spacer()
                             if viewModel.selectedCategories.contains(category) {
                                 Image(systemName: "checkmark")

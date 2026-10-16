@@ -12,9 +12,9 @@ struct StopCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(stop.name, systemImage: stop.icon)   
+            Label(stop.name, systemImage: stop.category.icon)
                 .font(.headline)
-                .foregroundStyle(stop.color)
+                .foregroundStyle(stop.category.color)
             Text(stop.reason).font(.subheadline)
             Text("\(stop.detourMinutes) min detour · \(stop.milesAhead, specifier: "%.1f") mi ahead")
                 .font(.caption).foregroundStyle(.secondary)
