@@ -6,7 +6,7 @@
 //
 
 struct StopRequest {
-    let category: String
+    let category: StopCategory
     let maxDetourMinutes: Int?
     let preferences: [String]
 }

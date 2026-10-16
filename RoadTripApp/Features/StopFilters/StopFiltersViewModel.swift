@@ -11,12 +11,10 @@ import Observation
 @MainActor
 @Observable
 final class StopFiltersViewModel {
-    let allCategories = ["gas", "coffee", "fast food"]
-
-    var selectedCategories: Set<String> = []
+    var selectedCategories: Set<StopCategory> = []
     var maxDetourMinutes = 10
 
-    func toggle(_ category: String) {
+    func toggle(_ category: StopCategory) {
         if selectedCategories.contains(category) {
             selectedCategories.remove(category)
         } else {
@@ -26,8 +24,8 @@ final class StopFiltersViewModel {
 
     // What the map screen will search for.
     var requests: [StopRequest] {
-        selectedCategories.sorted().map {
-            StopRequest(category: $0, maxDetourMinutes: maxDetourMinutes, preferences: [])
-        }
+        StopCategory.allCases
+            .filter { selectedCategories.contains($0) }
+            .map { StopRequest(category: $0, maxDetourMinutes: maxDetourMinutes, preferences: []) }
     }
 }
