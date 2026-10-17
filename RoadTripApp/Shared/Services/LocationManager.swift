@@ -16,6 +16,9 @@ class LocationManager: NSObject {
     var currentLocation: CLLocationCoordinate2D?
     var authorizationStatus: CLAuthorizationStatus
 
+    // Lets TripSession react to each new GPS fix.
+    @ObservationIgnored var onLocationUpdate: (@MainActor (CLLocationCoordinate2D) -> Void)?
+
     override init() {
         authorizationStatus = manager.authorizationStatus
         super.init()
@@ -46,6 +49,7 @@ extension LocationManager: CLLocationManagerDelegate {
         guard let location = locations.last else { return }
         Task { @MainActor in
             currentLocation = location.coordinate
+            onLocationUpdate?(location.coordinate)
         }
     }
 

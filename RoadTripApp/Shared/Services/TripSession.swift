@@ -1,0 +1,115 @@
+//
+//  TripSession.swift
+//  RoadTripApp
+//
+//  Created by Eric Meyer on 10/17/26.
+//
+
+import MapKit
+import Observation
+import SwiftUI
+
+// The trip being planned or driven. Shared by the planner and the map.
+@MainActor
+@Observable
+final class TripSession {
+    var waypoints: [Waypoint] = [] {
+        didSet { scheduleRouteUpdate() }
+    }
+    private(set) var legs: [MKRoute] = []
+    private(set) var routeErrorMessage: String?
+
+    // The waypoint order that `legs` was calculated for.
+    private var routedIDs: [Waypoint.ID] = []
+    private let routeService = RouteService()
+
+    private let locationManager: LocationManager
+    private var routeTask: Task<Void, Never>?
+    private var isWaitingForOrigin = false
+
+    init(locationManager: LocationManager) {
+        self.locationManager = locationManager
+        locationManager.onLocationUpdate = { [weak self] _ in
+            self?.locationDidUpdate()
+        }
+    }
+
+    var canStartTrip: Bool { !waypoints.isEmpty }
+
+    // False while the legs still describe an older order.
+    var isRouteCurrent: Bool {
+        !legs.isEmpty && routedIDs == waypoints.map(\.id)
+    }
+
+    var totalTravelTime: TimeInterval { legs.reduce(0) { $0 + $1.expectedTravelTime } }
+    var totalDistance: CLLocationDistance { legs.reduce(0) { $0 + $1.distance } }
+
+    // Drive time from the previous point to this waypoint.
+    func legTravelTime(to waypoint: Waypoint) -> TimeInterval? {
+        guard isRouteCurrent,
+              let index = waypoints.firstIndex(where: { $0.id == waypoint.id }) else { return nil }
+        return legs[index].expectedTravelTime
+    }
+
+    func add(_ item: MKMapItem) {
+        waypoints.append(Waypoint(mapItem: item))
+    }
+
+    func move(from source: IndexSet, to destination: Int) {
+        waypoints.move(fromOffsets: source, toOffset: destination)
+    }
+
+    func remove(at offsets: IndexSet) {
+        waypoints.remove(atOffsets: offsets)
+    }
+
+    private func locationDidUpdate() {
+        // A route was requested before the first GPS fix arrived; run it now.
+        if isWaitingForOrigin {
+            isWaitingForOrigin = false
+            scheduleRouteUpdate()
+        }
+    }
+
+    // Debounces quick reorders; a newer call cancels the older one.
+    private func scheduleRouteUpdate() {
+        routeTask?.cancel()
+        routeTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            guard let origin = locationManager.currentLocation else {
+                isWaitingForOrigin = true
+                return
+            }
+            await updateRoute(from: origin)
+        }
+    }
+
+    // Routes origin → each waypoint in order, one leg per pair.
+    private func updateRoute(from origin: CLLocationCoordinate2D) async {
+        let ids = waypoints.map(\.id)
+        guard ids != routedIDs else { return }
+        guard !waypoints.isEmpty else {
+            legs = []
+            routedIDs = []
+            return
+        }
+
+        routeErrorMessage = nil
+        let points = [origin] + waypoints.map(\.coordinate)
+        do {
+            var newLegs: [MKRoute] = []
+            for (from, to) in zip(points, points.dropFirst()) {
+                try Task.checkCancellation()
+                newLegs.append(try await routeService.route(from: from, to: to))
+            }
+            try Task.checkCancellation()
+            legs = newLegs
+            routedIDs = ids
+        } catch is CancellationError {
+            // A newer order replaced this one; let that request win.
+        } catch {
+            routeErrorMessage = error.localizedDescription
+        }
+    }
+}
