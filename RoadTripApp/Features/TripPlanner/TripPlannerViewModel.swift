@@ -13,9 +13,6 @@ import Observation
 @MainActor
 @Observable
 final class TripPlannerViewModel {
-    var useCurrentLocation = true
-    var originName = ""
-
     var isShowingDestinationSearch = false
     var isShowingMap = false
 
@@ -23,16 +20,18 @@ final class TripPlannerViewModel {
         case hidden
         case failed(String)
         case ready(String)
+        case locationDenied
         case waitingForLocation
         case calculating
     }
 
-    func routeStatus(for trip: TripSession, hasLocation: Bool) -> RouteStatus {
+    func routeStatus(for trip: TripSession, hasLocation: Bool, isLocationDenied: Bool) -> RouteStatus {
         if trip.waypoints.isEmpty { return .hidden }
         if let message = trip.routeErrorMessage { return .failed(message) }
         if trip.isRouteCurrent {
             return .ready("Total: \(Self.travelTime(trip.totalTravelTime)) · \(Self.distance(trip.totalDistance))")
         }
+        if isLocationDenied { return .locationDenied }
         return hasLocation ? .calculating : .waitingForLocation
     }
 

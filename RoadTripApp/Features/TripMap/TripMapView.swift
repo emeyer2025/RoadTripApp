@@ -32,7 +32,6 @@ struct TripMapView: View {
                     .tag(stop.id)
             }
         }
-        // Zoom out to show the whole trip whenever the route changes.
         .onChange(of: tripSession.legs, initial: true) { _, legs in
             let rect = legs.map(\.polyline.boundingMapRect).reduce(MKMapRect.null) { $0.union($1) }
             if !rect.isNull {

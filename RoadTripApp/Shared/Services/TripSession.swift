@@ -36,7 +36,6 @@ final class TripSession {
 
     var canStartTrip: Bool { !waypoints.isEmpty }
 
-    // False while the legs still describe an older order.
     var isRouteCurrent: Bool {
         !legs.isEmpty && routedIDs == waypoints.map(\.id)
     }
@@ -44,7 +43,6 @@ final class TripSession {
     var totalTravelTime: TimeInterval { legs.reduce(0) { $0 + $1.expectedTravelTime } }
     var totalDistance: CLLocationDistance { legs.reduce(0) { $0 + $1.distance } }
 
-    // Drive time from the previous point to this waypoint.
     func legTravelTime(to waypoint: Waypoint) -> TimeInterval? {
         guard isRouteCurrent,
               let index = waypoints.firstIndex(where: { $0.id == waypoint.id }) else { return nil }
@@ -64,7 +62,6 @@ final class TripSession {
     }
 
     private func locationDidUpdate() {
-        // A route was requested before the first GPS fix arrived; run it now.
         if isWaitingForOrigin {
             isWaitingForOrigin = false
             scheduleRouteUpdate()

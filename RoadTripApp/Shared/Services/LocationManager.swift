@@ -26,6 +26,10 @@ class LocationManager: NSObject {
         manager.desiredAccuracy = kCLLocationAccuracyBest
     }
 
+    var isDenied: Bool {
+        authorizationStatus == .denied || authorizationStatus == .restricted
+    }
+
     func requestPermission() {
         manager.requestWhenInUseAuthorization()
     }

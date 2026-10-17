@@ -6,20 +6,18 @@
 //
 
 import SwiftUI
+import UIKit
 
-// Home screen: where you're starting and the places you're heading to, in order.
 struct TripPlannerView: View {
     @State private var viewModel = TripPlannerViewModel()
     @Environment(TripSession.self) private var tripSession
     @Environment(LocationManager.self) private var locationManager
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Form {
             Section("From") {
-                Toggle("Use my current location", isOn: $viewModel.useCurrentLocation)
-                if !viewModel.useCurrentLocation {
-                    TextField("Starting point", text: $viewModel.originName)
-                }
+                Label("Current Location", systemImage: "location.fill")
             }
 
             Section {
@@ -52,10 +50,8 @@ struct TripPlannerView: View {
             }
         }
         .navigationTitle("Plan a Trip")
-        .onChange(of: viewModel.useCurrentLocation, initial: true) { _, useCurrent in
-            if useCurrent {
-                locationManager.requestPermission()
-            }
+        .onAppear {
+            locationManager.requestPermission()
         }
         .navigationDestination(isPresented: $viewModel.isShowingMap) {
             TripMapView()
@@ -71,13 +67,20 @@ struct TripPlannerView: View {
 
     @ViewBuilder
     private var routeSummary: some View {
-        switch viewModel.routeStatus(for: tripSession, hasLocation: locationManager.currentLocation != nil) {
+        switch viewModel.routeStatus(for: tripSession,
+                                     hasLocation: locationManager.currentLocation != nil,
+                                     isLocationDenied: locationManager.isDenied) {
         case .hidden:
             EmptyView()
         case .failed(let message):
             Text(message).foregroundStyle(.red)
         case .ready(let summary):
             Text(summary)
+        case .locationDenied:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Location access is off, so the route has no starting point.")
+                Button("Open Settings", action: openSettings)
+            }
         case .waitingForLocation:
             Text("Waiting for your location…")
         case .calculating:
@@ -85,6 +88,12 @@ struct TripPlannerView: View {
                 ProgressView()
                 Text("Calculating route…")
             }
+        }
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
         }
     }
 }
