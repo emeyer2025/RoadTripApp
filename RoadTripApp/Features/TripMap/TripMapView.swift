@@ -10,10 +10,21 @@ import MapKit
 
 struct TripMapView: View {
     @State private var viewModel = TripMapViewModel()
+    @State private var cameraPosition: MapCameraPosition = .automatic
+    @Environment(TripSession.self) private var tripSession
 
     var body: some View {
-        Map(selection: $viewModel.selectedID) {
+        Map(position: $cameraPosition, selection: $viewModel.selectedID) {
             UserAnnotation()
+
+            ForEach(tripSession.legs, id: \.self) { leg in
+                MapPolyline(leg)
+                    .stroke(.blue, lineWidth: 5)
+            }
+
+            ForEach(tripSession.waypoints) { waypoint in
+                Marker(item: waypoint.mapItem)
+            }
 
             ForEach(viewModel.stops) { stop in
                 Marker(stop.name, systemImage: stop.category.icon, coordinate: stop.coordinate)
@@ -21,8 +32,19 @@ struct TripMapView: View {
                     .tag(stop.id)
             }
         }
-        .onAppear {
-            viewModel.onAppear()
+        .onChange(of: tripSession.legs, initial: true) { _, legs in
+            let rect = legs.map(\.polyline.boundingMapRect).reduce(MKMapRect.null) { $0.union($1) }
+            if !rect.isNull {
+                cameraPosition = .rect(rect)
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if let message = tripSession.routeErrorMessage {
+                Text(message)
+                    .font(.subheadline)
+                    .padding(8)
+                    .background(.regularMaterial, in: .capsule)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if let stop = viewModel.selectedStop {
@@ -55,7 +77,10 @@ struct TripMapView: View {
 }
 
 #Preview {
+    let locationManager = LocationManager()
     NavigationStack {
         TripMapView()
     }
+    .environment(locationManager)
+    .environment(TripSession(locationManager: locationManager))
 }

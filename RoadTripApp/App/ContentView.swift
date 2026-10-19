@@ -33,5 +33,8 @@ struct ContentView: View {
 
 
 #Preview{
+    let locationManager = LocationManager()
     ContentView()
+        .environment(locationManager)
+        .environment(TripSession(locationManager: locationManager))
 }

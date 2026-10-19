@@ -16,13 +16,7 @@ final class TripMapViewModel {
     var isShowingFilters = false
     var isShowingStopDetail = false
 
-    private let locationManager = LocationManager()
-
     var selectedStop: Stop? {
         stops.first { $0.id == selectedID }
-    }
-
-    func onAppear() {
-        locationManager.requestPermission()
     }
 }
