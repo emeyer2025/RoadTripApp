@@ -43,7 +43,7 @@ struct TripMapView: View {
                 Text(message)
                     .font(.subheadline)
                     .padding(8)
-                    .background(.regularMaterial, in: .capsule)
+                    .cardBackground(in: .capsule)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -54,7 +54,7 @@ struct TripMapView: View {
                     StopCard(stop: stop)
                 }
                 .buttonStyle(.plain)
-                .background(.regularMaterial, in: .rect(cornerRadius: 16))
+                .cardBackground()
                 .padding()
             }
         }

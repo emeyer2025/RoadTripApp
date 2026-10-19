@@ -29,27 +29,18 @@ final class TripPlannerViewModel {
         if trip.waypoints.isEmpty { return .hidden }
         if let message = trip.routeErrorMessage { return .failed(message) }
         if trip.isRouteCurrent {
-            return .ready("Total: \(Self.travelTime(trip.totalTravelTime)) · \(Self.distance(trip.totalDistance))")
+            return .ready("Total: \(Formatters.travelTime(trip.totalTravelTime)) · \(Formatters.distance(trip.totalDistance))")
         }
         if isLocationDenied { return .locationDenied }
         return hasLocation ? .calculating : .waitingForLocation
     }
 
     func legTimeText(to waypoint: Waypoint, in trip: TripSession) -> String? {
-        trip.legTravelTime(to: waypoint).map(Self.travelTime)
+        trip.legTravelTime(to: waypoint).map(Formatters.travelTime)
     }
 
     func addDestination(_ item: MKMapItem, to trip: TripSession) {
         trip.add(item)
         isShowingDestinationSearch = false
-    }
-
-    private static func travelTime(_ seconds: TimeInterval) -> String {
-        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-    }
-
-    private static func distance(_ meters: CLLocationDistance) -> String {
-        Measurement(value: meters, unit: UnitLength.meters)
-            .formatted(.measurement(width: .abbreviated, usage: .road))
     }
 }

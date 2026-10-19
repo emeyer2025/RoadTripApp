@@ -15,11 +15,8 @@ struct SavedTripsView: View {
         List {
             ForEach(viewModel.trips) { trip in
                 NavigationLink(value: trip.id) {
-                    VStack(alignment: .leading) {
-                        Text(trip.name).font(.headline)
-                        Text("\(trip.originName) → \(trip.destinationName)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    PlaceRow(title: trip.name,
+                             subtitle: "\(trip.originName) → \(trip.destinationName)")
                 }
             }
             .onDelete(perform: viewModel.delete)

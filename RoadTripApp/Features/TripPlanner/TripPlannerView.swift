@@ -27,7 +27,7 @@ struct TripPlannerView: View {
                             Text(time)
                         }
                     } label: {
-                        Label(waypoint.name, systemImage: "mappin.circle.fill")
+                        PlaceRow(title: waypoint.name, systemImage: "mappin.circle.fill")
                     }
                 }
                 .onMove(perform: tripSession.move)
