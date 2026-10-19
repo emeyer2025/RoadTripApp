@@ -36,15 +36,18 @@ RoadTripApp/
 ├── Features/                  One folder per screen (View + ViewModel together)
 │   ├── TripPlanner/           Home: choose start + destination
 │   ├── DestinationSearch/     Search-as-you-type for the destination
-│   ├── TripMap/               Route map with stops along the way (+ StopCard)
+│   ├── TripMap/               Route map with stops along the way
 │   ├── StopFilters/           Choose stop types + max detour
 │   ├── StopDetail/            Info for one stop, add to trip, directions
 │   ├── SavedTrips/            List of saved trips
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
-    ├── Models/                Stop, StopRequest, Trip
-    └── Services/              RouteService, PlaceSearchService,
-                               SearchCompleter, LocationManager
+    ├── Components/            Reusable views: StopCard, CategoryBadge,
+    │                          PlaceRow, StatusPill, .cardBackground()
+    ├── Models/                Stop, StopCategory, StopRequest, Trip, Waypoint
+    ├── Services/              TripSession, RouteService, PlaceSearchService,
+    │                          SearchCompleter, LocationManager
+    └── Utilities/             Formatters (travel time, distance, gas price)
 ```
 
 We group **by feature** rather than by layer (one big `Views/` folder, one big `ViewModels/` folder) because:
@@ -53,17 +56,52 @@ We group **by feature** rather than by layer (one big `Views/` folder, one big `
 - Each team member can **own a feature folder**, which keeps merge conflicts low.
 - Adding a new screen means adding one new folder.
 
-**Rule of thumb:** if something is only used by one feature, it lives in that feature's folder. Once a second feature needs it, move it to `Shared/` (for example, a `Shared/Components/` folder for reusable views).
+**Rule of thumb:** if something is only used by one feature, it lives in that feature's folder. Once a second feature needs it, move it to `Shared/`. Reusable views go in `Shared/Components/`.
 
 The Xcode project uses folder-synced groups, so folders on disk show up in Xcode automatically. No need to drag files into the project.
+
+## Implementation strategy: shared components
+
+We implemented our views using a **shared component** approach. Before building out each screen, we looked for UI that more than one screen needed and built those pieces once in `Shared/Components/`. Then each team member built their screens out of them.
+
+### Why
+
+While building the first screens, we found the same UI showing up in several places:
+
+- A stop category's icon and color appeared on the stop card, the filters list, and the map.
+- The same "name + gray subtitle" row appeared in destination search, saved trips, and the trip planner.
+- Drive-time and distance formatting lived inside the planner's ViewModel, but the map, saved trips, and stop detail all need it too.
+
+Building each screen separately would have meant four people writing four slightly different versions of the same row, so the app wouldn't look consistent, and every fix would need to be made in several files. With shared components, a change happens in one place and every screen picks it up.
+
+We didn't build a large component library up front. We only pulled out pieces that **at least two screens already use**, so we didn't spend time on components nobody needed.
+
+### Shared components
+
+| Component | What it is | Used in |
+|---|---|---|
+| `StopCard` | Summary of a stop: name, reason, detour, price, open/closed | Trip Map, Stop Detail |
+| `CategoryBadge` | A category's icon and name in its color | Stop Filters (and anywhere a category is shown) |
+| `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Trips, Trip Planner |
+| `StatusPill` | Small colored tag (`Open`, `Closed`, `$2.94/gal`) | `StopCard` |
+| `.cardBackground()` | Frosted background for things floating over the map | Trip Map (stop card, error banner) |
+| `Formatters` | Travel time, distance, and gas price text | Trip Planner, `StatusPill` |
+
+Each component has a `#Preview`, so you can see it in Xcode's canvas without running the app.
+
+### Team rules
+
+- **Need a row, badge, or card?** Check `Shared/Components/` first.
+- **Building something new that another screen will also need?** Add it to `Shared/Components/` with a preview.
+- **Changing an existing component?** Tell the group first, since it changes every screen that uses it.
 
 ## Views (brainstorm)
 
 | Screen | Purpose | Status |
 |---|---|---|
-| **Trip Planner** | Home tab. Start location (current location or typed) and destination. "Start Trip" button. | Scaffolded |
+| **Trip Planner** | Home tab. Starts from current location; add, reorder, and delete multiple destinations. Shows per-leg and total drive time. | Working |
 | **Destination Search** | Sheet with autocomplete search for the destination using `SearchCompleter`. | Scaffolded |
-| **Trip Map** | Map with the route and stop markers. Tap a marker to see its `StopCard`, tap the card for details. | Working with sample data |
+| **Trip Map** | Map with the route and stop markers. Tap a marker to see its `StopCard`, tap the card for details. | Route working; stops are sample data |
 | **Stop Filters** | Sheet: pick categories (gas, coffee, fast food…) and max detour minutes. Produces `StopRequest`s. | Scaffolded |
 | **Stop Detail** | Full info for a stop, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
 | **Saved Trips** | Saved tab. List of trips, swipe to delete, tap to reopen on the map. | Scaffolded (sample data) |

@@ -21,13 +21,10 @@ struct StopCard: View {
 
             HStack {
                 if let price = stop.gasPrice {
-                    Text("$\(price, specifier: "%.2f")/gal")
-                        .font(.caption.bold())
+                    StatusPill(Formatters.gasPrice(price), color: stop.category.color)
                 }
                 if let open = stop.isOpenNow {
-                    Text(open ? "Open" : "Closed")
-                        .font(.caption.bold())
-                        .foregroundStyle(open ? .green : .red)
+                    StatusPill.openNow(open)
                 }
             }
         }

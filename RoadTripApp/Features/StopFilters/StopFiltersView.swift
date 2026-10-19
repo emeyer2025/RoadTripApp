@@ -20,7 +20,7 @@ struct StopFiltersView: View {
                         viewModel.toggle(category)
                     } label: {
                         HStack {
-                            Label(category.displayName, systemImage: category.icon)
+                            CategoryBadge(category: category)
                             Spacer()
                             if viewModel.selectedCategories.contains(category) {
                                 Image(systemName: "checkmark")

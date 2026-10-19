@@ -24,11 +24,7 @@ struct DestinationSearchView: View {
                     }
                 }
             } label: {
-                VStack(alignment: .leading) {
-                    Text(suggestion.title)
-                    Text(suggestion.subtitle)
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
             }
         }
         .searchable(text: $viewModel.query, prompt: "Where to?")
