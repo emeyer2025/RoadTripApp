@@ -13,6 +13,7 @@ struct RoadTripAppApp: App {
     // Shared app-wide through the environment.
     @State private var locationManager: LocationManager
     @State private var tripSession: TripSession
+    @State private var mapHome = MapHomeViewModel()
 
     init() {
         let locationManager = LocationManager()
@@ -22,9 +23,10 @@ struct RoadTripAppApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            MapHomeView()
                 .environment(locationManager)
                 .environment(tripSession)
+                .environment(mapHome)
         }
     }
 }

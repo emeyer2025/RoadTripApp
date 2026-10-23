@@ -10,6 +10,7 @@ import UIKit
 
 struct TripPlannerView: View {
     @State private var viewModel = TripPlannerViewModel()
+    @Environment(MapHomeViewModel.self) private var mapHome
     @Environment(TripSession.self) private var tripSession
     @Environment(LocationManager.self) private var locationManager
     @Environment(\.openURL) private var openURL
@@ -44,18 +45,12 @@ struct TripPlannerView: View {
 
             Section {
                 Button("Start Trip") {
-                    viewModel.isShowingMap = true
+                    mapHome.startTrip()
                 }
                 .disabled(!tripSession.canStartTrip)
             }
         }
         .navigationTitle("Plan a Trip")
-        .onAppear {
-            locationManager.requestPermission()
-        }
-        .navigationDestination(isPresented: $viewModel.isShowingMap) {
-            TripMapView()
-        }
         .sheet(isPresented: $viewModel.isShowingDestinationSearch) {
             NavigationStack {
                 DestinationSearchView { item in
@@ -105,4 +100,5 @@ struct TripPlannerView: View {
     }
     .environment(locationManager)
     .environment(TripSession(locationManager: locationManager))
+    .environment(MapHomeViewModel())
 }
