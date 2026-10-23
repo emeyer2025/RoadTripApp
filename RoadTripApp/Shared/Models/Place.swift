@@ -13,7 +13,7 @@ struct Place: Identifiable {
     let id = UUID()
 
     let name: String
-    let category: StopCategory?   // nil for a plain address
+    let category: PlaceCategory?   // nil for a plain address
     let coordinate: CLLocationCoordinate2D
     var address: String? = nil
 

@@ -14,7 +14,7 @@ final class TripMapViewModel {
     var recommendations: [Recommendation] = Recommendation.samples
     var selectedID: Recommendation.ID?
     var isShowingFilters = false
-    var isShowingStopDetail = false
+    var isShowingPlaceDetail = false
 
     var selectedRecommendation: Recommendation? {
         recommendations.first { $0.id == selectedID }

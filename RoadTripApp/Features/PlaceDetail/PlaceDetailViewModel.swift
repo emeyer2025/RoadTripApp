@@ -1,5 +1,5 @@
 //
-//  StopDetailViewModel.swift
+//  PlaceDetailViewModel.swift
 //  RoadTripApp
 //
 //  Created by Nikhil Budamagunta on 10/12/26.
@@ -11,7 +11,7 @@ import Observation
 
 @MainActor
 @Observable
-final class StopDetailViewModel {
+final class PlaceDetailViewModel {
     let recommendation: Recommendation
     var isAddedToTrip = false
 

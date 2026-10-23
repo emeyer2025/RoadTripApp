@@ -11,10 +11,10 @@ import Observation
 @MainActor
 @Observable
 final class StopFiltersViewModel {
-    var selectedCategories: Set<StopCategory> = []
+    var selectedCategories: Set<PlaceCategory> = []
     var maxDetourMinutes = 10
 
-    func toggle(_ category: StopCategory) {
+    func toggle(_ category: PlaceCategory) {
         if selectedCategories.contains(category) {
             selectedCategories.remove(category)
         } else {
@@ -24,7 +24,7 @@ final class StopFiltersViewModel {
 
     // What the map screen will search for.
     var intents: [SearchIntent] {
-        StopCategory.allCases
+        PlaceCategory.allCases
             .filter { selectedCategories.contains($0) }
             .map { SearchIntent(query: $0.searchQuery,
                                 category: $0,
