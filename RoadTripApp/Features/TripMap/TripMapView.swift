@@ -26,10 +26,11 @@ struct TripMapView: View {
                 Marker(item: waypoint.mapItem)
             }
 
-            ForEach(viewModel.stops) { stop in
-                Marker(stop.name, systemImage: stop.category.icon, coordinate: stop.coordinate)
-                    .tint(stop.category.color)
-                    .tag(stop.id)
+            ForEach(viewModel.recommendations) { recommendation in
+                let place = recommendation.place
+                Marker(place.name, systemImage: place.icon, coordinate: place.coordinate)
+                    .tint(place.color)
+                    .tag(recommendation.id)
             }
         }
         .onChange(of: tripSession.legs, initial: true) { _, legs in
@@ -47,11 +48,11 @@ struct TripMapView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let stop = viewModel.selectedStop {
+            if let recommendation = viewModel.selectedRecommendation {
                 Button {
                     viewModel.isShowingStopDetail = true
                 } label: {
-                    StopCard(stop: stop)
+                    RecommendationCard(recommendation: recommendation)
                 }
                 .buttonStyle(.plain)
                 .cardBackground()
@@ -64,8 +65,8 @@ struct TripMapView: View {
             }
         }
         .navigationDestination(isPresented: $viewModel.isShowingStopDetail) {
-            if let stop = viewModel.selectedStop {
-                StopDetailView(stop: stop)
+            if let recommendation = viewModel.selectedRecommendation {
+                StopDetailView(recommendation: recommendation)
             }
         }
         .sheet(isPresented: $viewModel.isShowingFilters) {

@@ -38,7 +38,7 @@ struct StopFiltersView: View {
         .navigationTitle("Filters")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                // TODO: pass viewModel.requests back to TripMapViewModel
+                // TODO: pass viewModel.intents back to TripMapViewModel
                 Button("Done") { dismiss() }
             }
         }

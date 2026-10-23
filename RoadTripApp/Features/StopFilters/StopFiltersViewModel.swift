@@ -23,9 +23,12 @@ final class StopFiltersViewModel {
     }
 
     // What the map screen will search for.
-    var requests: [StopRequest] {
+    var intents: [SearchIntent] {
         StopCategory.allCases
             .filter { selectedCategories.contains($0) }
-            .map { StopRequest(category: $0, maxDetourMinutes: maxDetourMinutes, preferences: []) }
+            .map { SearchIntent(query: $0.searchQuery,
+                                category: $0,
+                                scope: .alongRoute(maxDetourMinutes: maxDetourMinutes),
+                                preferences: []) }
     }
 }
