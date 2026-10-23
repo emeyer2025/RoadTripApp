@@ -1,5 +1,5 @@
 //
-//  StopCategory.swift
+//  PlaceCategory.swift
 //  RoadTripApp
 //
 //  Created by Eric Meyer on 10/15/26.
@@ -8,7 +8,7 @@
 import MapKit
 import SwiftUI
 
-enum StopCategory: String, CaseIterable, Identifiable, Codable {
+enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
     case gas
     case coffee
     case fastFood

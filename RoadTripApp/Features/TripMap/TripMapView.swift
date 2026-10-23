@@ -50,7 +50,7 @@ struct TripMapView: View {
         .safeAreaInset(edge: .bottom) {
             if let recommendation = viewModel.selectedRecommendation {
                 Button {
-                    viewModel.isShowingStopDetail = true
+                    viewModel.isShowingPlaceDetail = true
                 } label: {
                     RecommendationCard(recommendation: recommendation)
                 }
@@ -64,9 +64,9 @@ struct TripMapView: View {
                 viewModel.isShowingFilters = true
             }
         }
-        .navigationDestination(isPresented: $viewModel.isShowingStopDetail) {
+        .navigationDestination(isPresented: $viewModel.isShowingPlaceDetail) {
             if let recommendation = viewModel.selectedRecommendation {
-                StopDetailView(recommendation: recommendation)
+                PlaceDetailView(recommendation: recommendation)
             }
         }
         .sheet(isPresented: $viewModel.isShowingFilters) {

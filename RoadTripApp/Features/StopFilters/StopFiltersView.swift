@@ -15,7 +15,7 @@ struct StopFiltersView: View {
     var body: some View {
         Form {
             Section("Show me") {
-                ForEach(StopCategory.allCases) { category in
+                ForEach(PlaceCategory.allCases) { category in
                     Button {
                         viewModel.toggle(category)
                     } label: {

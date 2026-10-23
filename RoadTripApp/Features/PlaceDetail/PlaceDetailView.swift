@@ -1,5 +1,5 @@
 //
-//  StopDetailView.swift
+//  PlaceDetailView.swift
 //  RoadTripApp
 //
 //  Created by Nikhil Budamagunta on 10/12/26.
@@ -8,11 +8,11 @@
 import SwiftUI
 
 // Full info for one stop, with actions to add it or get directions.
-struct StopDetailView: View {
-    @State private var viewModel: StopDetailViewModel
+struct PlaceDetailView: View {
+    @State private var viewModel: PlaceDetailViewModel
 
     init(recommendation: Recommendation) {
-        _viewModel = State(initialValue: StopDetailViewModel(recommendation: recommendation))
+        _viewModel = State(initialValue: PlaceDetailViewModel(recommendation: recommendation))
     }
 
     var body: some View {
@@ -36,6 +36,6 @@ struct StopDetailView: View {
 
 #Preview {
     NavigationStack {
-        StopDetailView(recommendation: Recommendation.samples[0])
+        PlaceDetailView(recommendation: Recommendation.samples[0])
     }
 }
