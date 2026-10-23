@@ -14,7 +14,7 @@ struct Trip: Identifiable {
     var name: String
     var originName: String
     var destinationName: String
-    var stops: [Stop]
+    var stops: [Place]
     var createdAt: Date = .now
 }
 
@@ -24,7 +24,7 @@ extension Trip {
         Trip(name: "Weekend at the beach",
              originName: "Chapel Hill, NC",
              destinationName: "Wilmington, NC",
-             stops: Array(Stop.samples.prefix(2))),
+             stops: Recommendation.samples.prefix(2).map(\.place)),
 
         Trip(name: "Mountains",
              originName: "Chapel Hill, NC",

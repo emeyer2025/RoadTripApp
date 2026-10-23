@@ -12,11 +12,13 @@ import Observation
 @MainActor
 @Observable
 final class StopDetailViewModel {
-    let stop: Stop
+    let recommendation: Recommendation
     var isAddedToTrip = false
 
-    init(stop: Stop) {
-        self.stop = stop
+    var place: Place { recommendation.place }
+
+    init(recommendation: Recommendation) {
+        self.recommendation = recommendation
     }
 
     func toggleAddedToTrip() {
@@ -24,8 +26,8 @@ final class StopDetailViewModel {
     }
 
     func openInMaps() {
-        let item = MKMapItem(placemark: MKPlacemark(coordinate: stop.coordinate))
-        item.name = stop.name
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: place.coordinate))
+        item.name = place.name
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving])
     }
 }

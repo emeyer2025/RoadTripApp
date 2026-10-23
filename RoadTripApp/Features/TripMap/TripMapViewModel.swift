@@ -11,12 +11,12 @@ import Observation
 @MainActor
 @Observable
 final class TripMapViewModel {
-    var stops: [Stop] = Stop.samples
-    var selectedID: Stop.ID?
+    var recommendations: [Recommendation] = Recommendation.samples
+    var selectedID: Recommendation.ID?
     var isShowingFilters = false
     var isShowingStopDetail = false
 
-    var selectedStop: Stop? {
-        stops.first { $0.id == selectedID }
+    var selectedRecommendation: Recommendation? {
+        recommendations.first { $0.id == selectedID }
     }
 }

@@ -11,13 +11,13 @@ import SwiftUI
 struct StopDetailView: View {
     @State private var viewModel: StopDetailViewModel
 
-    init(stop: Stop) {
-        _viewModel = State(initialValue: StopDetailViewModel(stop: stop))
+    init(recommendation: Recommendation) {
+        _viewModel = State(initialValue: StopDetailViewModel(recommendation: recommendation))
     }
 
     var body: some View {
         List {
-            StopCard(stop: viewModel.stop)
+            RecommendationCard(recommendation: viewModel.recommendation)
 
             // TODO: hours, rating, phone number, photos
 
@@ -30,12 +30,12 @@ struct StopDetailView: View {
                 }
             }
         }
-        .navigationTitle(viewModel.stop.name)
+        .navigationTitle(viewModel.place.name)
     }
 }
 
 #Preview {
     NavigationStack {
-        StopDetailView(stop: Stop.samples[0])
+        StopDetailView(recommendation: Recommendation.samples[0])
     }
 }
