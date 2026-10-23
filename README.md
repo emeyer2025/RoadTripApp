@@ -49,7 +49,8 @@ RoadTripApp/
     │                          SearchIntent, Trip, Waypoint
     ├── Services/              TripSession, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager
-    └── Utilities/             Formatters (travel time, distance, gas price)
+    └── Utilities/             Formatters (travel time, distance, gas price), RouteGeometry,
+                               previewEnvironment()
 ```
 
 We group **by feature** rather than by layer (one big `Views/` folder, one big `ViewModels/` folder) because:
@@ -103,7 +104,7 @@ Each component has a `#Preview`, so you can see it in Xcode's canvas without run
 |---|---|---|
 | **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
 | **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved trips, profile button for Settings. Typing shows suggestions. | Working |
-| **Search Results** | Results for a search or chip, as `RecommendationCard`s. Searches the visible map with MapKit. | Working |
+| **Search Results** | Results for a search or chip, as `RecommendationCard`s. With a route planned, searches along it (detour + miles ahead); otherwise searches the visible map. | Working |
 | **Place Detail** | Full info for a place, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
 | **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
 | **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |

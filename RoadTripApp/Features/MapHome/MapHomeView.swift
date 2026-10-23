@@ -13,6 +13,7 @@ struct MapHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @Environment(TripSession.self) private var tripSession
     @Environment(LocationManager.self) private var locationManager
+    @State private var mapHeight: CGFloat = 0
 
     var body: some View {
         @Bindable var model = model
@@ -39,6 +40,9 @@ struct MapHomeView: View {
             MapUserLocationButton()
             MapCompass()
         }
+        // The map frames pins and routes inside its safe area, so this keeps them above the sheet.
+        .safeAreaPadding(.bottom, sheetHeight)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mapHeight = $0 }
         .onMapCameraChange(frequency: .onEnd) { context in
             model.search.region = context.region
         }
@@ -64,6 +68,11 @@ struct MapHomeView: View {
         }
     }
 
+    // Roughly how much of the map the sheet covers. At full height the map is hidden anyway.
+    private var sheetHeight: CGFloat {
+        model.detent == .peek ? 90 : mapHeight / 2
+    }
+
     // Other sheets must be presented from in here; the map can't present while this sheet is up.
     private var sheetContent: some View {
         @Bindable var model = model
@@ -86,9 +95,6 @@ struct MapHomeView: View {
 }
 
 #Preview {
-    let locationManager = LocationManager()
     MapHomeView()
-        .environment(locationManager)
-        .environment(TripSession(locationManager: locationManager))
-        .environment(MapHomeViewModel())
+        .previewEnvironment()
 }

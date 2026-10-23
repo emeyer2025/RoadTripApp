@@ -43,10 +43,8 @@ struct SearchResultsView: View {
 }
 
 #Preview {
-    let model = MapHomeViewModel()
-    model.search.preview(Recommendation.samples, titled: "Fast Food")
-    return NavigationStack {
+    NavigationStack {
         SearchResultsView()
     }
-    .environment(model)
+    .previewEnvironment { $0.search.preview(Recommendation.samples, titled: "Fast Food") }
 }

@@ -39,8 +39,11 @@ final class SearchViewModel {
         if case .loaded(let found) = phase { found } else { [] }
     }
 
-    func run(_ intent: SearchIntent, titled title: String) async -> [Recommendation] {
-        await load(titled: title) { try await $0.recommendations(for: intent) }
+    func run(_ intent: SearchIntent,
+             titled title: String,
+             route: RouteGeometry?,
+             from location: CLLocationCoordinate2D?) async -> [Recommendation] {
+        await load(titled: title) { try await $0.recommendations(for: intent, route: route, from: location) }
     }
 
     func run(_ suggestion: MKLocalSearchCompletion) async -> [Recommendation] {

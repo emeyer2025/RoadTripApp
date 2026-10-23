@@ -94,11 +94,8 @@ struct TripPlannerView: View {
 }
 
 #Preview {
-    let locationManager = LocationManager()
     NavigationStack {
         TripPlannerView()
     }
-    .environment(locationManager)
-    .environment(TripSession(locationManager: locationManager))
-    .environment(MapHomeViewModel())
+    .previewEnvironment()
 }

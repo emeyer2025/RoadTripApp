@@ -24,6 +24,9 @@ final class MapHomeViewModel {
         case tripPlanner
     }
 
+    // TODO: read from the user's profile
+    static let defaultMaxDetourMinutes = 10
+
     let search = SearchViewModel()
 
     var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -36,6 +39,13 @@ final class MapHomeViewModel {
     }
 
     private var searchTask: Task<Void, Never>?
+    private let tripSession: TripSession
+    private let locationManager: LocationManager
+
+    init(tripSession: TripSession, locationManager: LocationManager) {
+        self.tripSession = tripSession
+        self.locationManager = locationManager
+    }
 
     // The highlighted pin is whichever place the sheet is showing.
     var mapSelection: Place.ID? {
@@ -56,15 +66,15 @@ final class MapHomeViewModel {
 
     func searchCategory(_ category: PlaceCategory) {
         let intent = SearchIntent(query: category.searchQuery, category: category,
-                                  scope: nearbyScope, preferences: [])
-        showResults { await $0.run(intent, titled: category.displayName) }
+                                  scope: searchScope, preferences: [])
+        showResults(intent, titled: category.displayName)
     }
 
     func submitQuery() {
         let text = search.query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
-        let intent = SearchIntent(query: text, category: nil, scope: nearbyScope, preferences: [])
-        showResults { await $0.run(intent, titled: text) }
+        let intent = SearchIntent(query: text, category: nil, scope: searchScope, preferences: [])
+        showResults(intent, titled: text)
     }
 
     // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
@@ -94,17 +104,25 @@ final class MapHomeViewModel {
         frame(legs.map(\.polyline.boundingMapRect).reduce(MKMapRect.null) { $0.union($1) })
     }
 
-    // The visible map, or the whole world before the map has reported where it is.
-    private var nearbyScope: SearchScope {
-        .near(search.region ?? MKCoordinateRegion(.world))
+    // Along the route when there is one. Otherwise the visible map,
+    // or the whole world before the map has reported where it is.
+    private var searchScope: SearchScope {
+        if tripSession.isRouteCurrent {
+            .alongRoute(maxDetourMinutes: Self.defaultMaxDetourMinutes)
+        } else {
+            .near(search.region ?? MKCoordinateRegion(.world))
+        }
     }
 
-    private func showResults(_ load: @escaping (SearchViewModel) async -> [Recommendation]) {
+    private func showResults(_ intent: SearchIntent, titled title: String) {
+        let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
+        let location = locationManager.currentLocation
+
         searchTask?.cancel()
         path = [.results]
         detent = .medium
         searchTask = Task {
-            let found = await load(search)
+            let found = await search.run(intent, titled: title, route: route, from: location)
             guard !Task.isCancelled else { return }
             frame(found)
         }
@@ -121,13 +139,9 @@ final class MapHomeViewModel {
             .reduce(MKMapRect.null) { $0.union($1) })
     }
 
-    // Fits the rect in the top half of the screen, above the half-height sheet.
+    // Fits the rect, with a margin, into the part of the map the sheet doesn't cover.
     private func frame(_ rect: MKMapRect) {
         guard !rect.isNull else { return }
-
-        let padded = rect.insetBy(dx: -(rect.width * 0.2 + 2_000), dy: -(rect.height * 0.2 + 2_000))
-        // Map y grows southward, so doubling the height adds empty space below the pins.
-        cameraPosition = .rect(MKMapRect(x: padded.minX, y: padded.minY,
-                                         width: padded.width, height: padded.height * 2))
+        cameraPosition = .rect(rect.insetBy(dx: -(rect.width * 0.1 + 1_000), dy: -(rect.height * 0.1 + 1_000)))
     }
 }

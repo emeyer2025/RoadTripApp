@@ -107,5 +107,5 @@ struct SearchHomeView: View {
     NavigationStack {
         SearchHomeView()
     }
-    .environment(MapHomeViewModel())
+    .previewEnvironment()
 }
