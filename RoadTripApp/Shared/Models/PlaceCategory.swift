@@ -15,6 +15,12 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
 
     var id: Self { self }
 
+    // The reverse of `poiCategories`. Nil for kinds of places we don't have a category for.
+    init?(poi: MKPointOfInterestCategory) {
+        guard let match = Self.allCases.first(where: { $0.poiCategories.contains(poi) }) else { return nil }
+        self = match
+    }
+
     var displayName: String {
         switch self {
         case .gas: return "Gas"

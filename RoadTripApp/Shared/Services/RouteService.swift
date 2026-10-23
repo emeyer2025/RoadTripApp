@@ -19,16 +19,26 @@ enum RouteError: LocalizedError {
 struct RouteService {
     func route(from origin: CLLocationCoordinate2D,
                to destination: CLLocationCoordinate2D) async throws -> MKRoute {
-        let request = MKDirections.Request()
-        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
-        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
-        request.transportType = .automobile
-
-        let response = try await MKDirections(request: request).calculate()
+        let response = try await MKDirections(request: request(from: origin, to: destination)).calculate()
 
         guard let route = response.routes.first else {
             throw RouteError.noRouteFound
         }
         return route
+    }
+
+    // Drive time only. Lighter than a full route when you don't need the path.
+    func travelTime(from origin: CLLocationCoordinate2D,
+                    to destination: CLLocationCoordinate2D) async throws -> TimeInterval {
+        try await MKDirections(request: request(from: origin, to: destination)).calculateETA().expectedTravelTime
+    }
+
+    private func request(from origin: CLLocationCoordinate2D,
+                         to destination: CLLocationCoordinate2D) -> MKDirections.Request {
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+        request.transportType = .automobile
+        return request
     }
 }

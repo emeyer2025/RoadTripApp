@@ -8,9 +8,9 @@ We use **Model–View–ViewModel (MVVM)**.
 
 | Layer | What it does | Example |
 |---|---|---|
-| **Model** | Plain data. No UI, no logic beyond simple helpers. | `Stop`, `Trip`, `StopRequest` |
-| **View** | SwiftUI layout only. Reads state from its ViewModel and forwards user actions to it. | `TripMapView` |
-| **ViewModel** | Holds a screen's state and logic. Calls services, transforms models into what the view shows. | `TripMapViewModel` |
+| **Model** | Plain data. No UI, no logic beyond simple helpers. | `Place`, `Recommendation`, `Trip`, `SearchIntent` |
+| **View** | SwiftUI layout only. Reads state from its ViewModel and forwards user actions to it. | `MapHomeView` |
+| **ViewModel** | Holds a screen's state and logic. Calls services, transforms models into what the view shows. | `MapHomeViewModel` |
 | **Service** | Talks to the outside world (MapKit search, directions, location). Shared by any ViewModel. | `RouteService`, `PlaceSearchService` |
 
 ### Why MVVM instead of MVC
@@ -23,31 +23,34 @@ We use **Model–View–ViewModel (MVVM)**.
 
 - ViewModels are `@MainActor @Observable final class`, named `<Screen>ViewModel`.
 - A View creates its ViewModel with `@State private var viewModel = ...`.
+  - Exception: state that several screens share (`LocationManager`, `TripSession`, `MapHomeViewModel`) is created once in `RoadTripAppApp` and read with `@Environment`.
 - Views never call services directly. They go through the ViewModel.
-- Small reusable pieces of UI (like `StopCard`) are just Views with no ViewModel. They take the data they display as input.
+- Small reusable pieces of UI (like `RecommendationCard`) are just Views with no ViewModel. They take the data they display as input.
 
 ## How files are grouped: by feature
 
 ```
 RoadTripApp/
-├── App/                       App entry point + root TabView
-│   ├── RoadTripAppApp.swift
-│   └── ContentView.swift
+├── App/                       App entry point
+│   └── RoadTripAppApp.swift
 ├── Features/                  One folder per screen (View + ViewModel together)
-│   ├── TripPlanner/           Home: choose start + destination
-│   ├── DestinationSearch/     Search-as-you-type for the destination
-│   ├── TripMap/               Route map with stops along the way
-│   ├── StopFilters/           Choose stop types + max detour
-│   ├── StopDetail/            Info for one stop, add to trip, directions
-│   ├── SavedTrips/            List of saved trips
+│   ├── MapHome/               Root: full-screen map + the bottom sheet
+│   ├── SearchHome/            Sheet's first screen: search bar, chips, saved trips
+│   ├── SearchResults/         List of results for a search or chip
+│   ├── PlaceDetail/           Info for one place, add to trip, directions
+│   ├── TripPlanner/           Add, reorder, and remove destinations
+│   ├── DestinationSearch/     Search-as-you-type for a destination
+│   ├── SavedTrips/            Saved trips section in the sheet
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
-    ├── Components/            Reusable views: StopCard, CategoryBadge,
+    ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
     │                          PlaceRow, StatusPill, .cardBackground()
-    ├── Models/                Stop, StopCategory, StopRequest, Trip, Waypoint
+    ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
+    │                          SearchIntent, Trip, Waypoint
     ├── Services/              TripSession, RouteService, PlaceSearchService,
-    │                          SearchCompleter, LocationManager
-    └── Utilities/             Formatters (travel time, distance, gas price)
+    │                          RecommendationService, SearchCompleter, LocationManager
+    └── Utilities/             Formatters (travel time, distance, gas price), RouteGeometry,
+                               previewEnvironment()
 ```
 
 We group **by feature** rather than by layer (one big `Views/` folder, one big `ViewModels/` folder) because:
@@ -80,11 +83,11 @@ We didn't build a large component library up front. We only pulled out pieces th
 
 | Component | What it is | Used in |
 |---|---|---|
-| `StopCard` | Summary of a stop: name, reason, detour, price, open/closed | Trip Map, Stop Detail |
-| `CategoryBadge` | A category's icon and name in its color | Stop Filters (and anywhere a category is shown) |
+| `RecommendationCard` | Summary of a result: name, reason, detour, price, open/closed | Search Results, Place Detail |
+| `CategoryBadge` | A category's icon and name in its color | Search Home chips (and anywhere a category is shown) |
 | `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Trips, Trip Planner |
-| `StatusPill` | Small colored tag (`Open`, `Closed`, `$2.94/gal`) | `StopCard` |
-| `.cardBackground()` | Frosted background for things floating over the map | Trip Map (stop card, error banner) |
+| `StatusPill` | Small colored tag (`Open`, `Closed`, `$2.94/gal`) | `RecommendationCard` |
+| `.cardBackground()` | Frosted background for things floating over the map | Map Home (route error banner) |
 | `Formatters` | Travel time, distance, and gas price text | Trip Planner, `StatusPill` |
 
 Each component has a `#Preview`, so you can see it in Xcode's canvas without running the app.
@@ -99,24 +102,27 @@ Each component has a `#Preview`, so you can see it in Xcode's canvas without run
 
 | Screen | Purpose | Status |
 |---|---|---|
-| **Trip Planner** | Home tab. Starts from current location; add, reorder, and delete multiple destinations. Shows per-leg and total drive time. | Working |
-| **Destination Search** | Sheet with autocomplete search for the destination using `SearchCompleter`. | Scaffolded |
-| **Trip Map** | Map with the route and stop markers. Tap a marker to see its `StopCard`, tap the card for details. | Route working; stops are sample data |
-| **Stop Filters** | Sheet: pick categories (gas, coffee, fast food…) and max detour minutes. Produces `StopRequest`s. | Scaffolded |
-| **Stop Detail** | Full info for a stop, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
-| **Saved Trips** | Saved tab. List of trips, swipe to delete, tap to reopen on the map. | Scaffolded (sample data) |
-| **Settings** | Settings tab. Default max detour, show gas prices, avoid tolls. | Scaffolded |
+| **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
+| **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved trips, profile button for Settings. Typing shows suggestions. | Working |
+| **Search Results** | Results for a search or chip, as `RecommendationCard`s. With a route planned, searches along it (detour + miles ahead); otherwise searches the visible map. | Working |
+| **Place Detail** | Full info for a place, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
+| **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
+| **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
+| **Saved Trips** | Section in Search Home. Swipe to delete. | Scaffolded (sample data) |
+| **Settings** | Sheet from the profile button. Default max detour, show gas prices, avoid tolls. | Scaffolded |
 
 ### Navigation flow
 
 ```
-TabView
-├── Plan      → TripPlanner ──(sheet)──→ DestinationSearch
-│                  └─(push)─→ TripMap ──(sheet)──→ StopFilters
-│                                └─(push)─→ StopDetail
-├── Saved     → SavedTrips ──(push)──→ TripMap
-└── Settings  → Settings
+MapHome (map + bottom sheet that can't be dismissed)
+└── sheet: NavigationStack
+    └── SearchHome ──(sheet)──→ Settings
+        ├─(push)─→ SearchResults ─(push)─→ PlaceDetail
+        ├─(push)─→ PlaceDetail             (tap a pin on the map)
+        └─(push)─→ TripPlanner ──(sheet)──→ DestinationSearch
 ```
+
+While the bottom sheet is up, other sheets have to be presented from views inside it, not from the map.
 
 ### Ideas for later
 - Stop list view (scrollable alternative to the map)
@@ -128,8 +134,8 @@ TabView
 | Person | Features |
 |---|---|
 | 1 | TripPlanner + DestinationSearch |
-| 2 | TripMap (route drawing, real stops along the route) |
-| 3 | StopFilters + StopDetail |
+| 2 | MapHome (route drawing, real stops along the route) |
+| 3 | SearchHome + SearchResults + PlaceDetail |
 | 4 | SavedTrips (SwiftData persistence) + Settings |
 
 Shared models and services are changed with a heads-up in the group chat, since everyone depends on them.

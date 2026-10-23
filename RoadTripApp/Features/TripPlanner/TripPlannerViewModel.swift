@@ -14,7 +14,6 @@ import Observation
 @Observable
 final class TripPlannerViewModel {
     var isShowingDestinationSearch = false
-    var isShowingMap = false
 
     enum RouteStatus {
         case hidden

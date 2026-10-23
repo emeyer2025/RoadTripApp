@@ -5,9 +5,9 @@
 //  Created by Eric Meyer on 10/23/26.
 //
 
-import CoreLocation
+import MapKit
 
-// What to search for and where. Built by the filter sheet now; chips and AI search later.
+// What to search for and where. Built by chips and the search bar now; AI search later.
 struct SearchIntent {
     let query: String
     let category: PlaceCategory?   // nil for free text like "Chick-fil-A"
@@ -16,6 +16,6 @@ struct SearchIntent {
 }
 
 enum SearchScope {
-    case near(CLLocationCoordinate2D)        // your location, an address, or the visible map
+    case near(MKCoordinateRegion)            // usually the visible map
     case alongRoute(maxDetourMinutes: Int)
 }

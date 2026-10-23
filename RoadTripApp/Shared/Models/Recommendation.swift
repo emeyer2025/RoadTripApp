@@ -10,8 +10,8 @@ import CoreLocation
 // One search result: a place, why it was picked, and how it fits the route.
 struct Recommendation: Identifiable {
     let place: Place
-    let routeFit: RouteFit?   // nil when searching near a point instead of along a route
-    let reason: String
+    var routeFit: RouteFit? = nil   // nil when searching near a point instead of along a route
+    var reason: String? = nil       // why it was picked; nil until AI ranking writes one
     var gasPrice: Double? = nil   // as of this search
     var isOpenNow: Bool? = nil    // as of this search
 
