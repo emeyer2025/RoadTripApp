@@ -28,7 +28,7 @@ struct MapHomeView: View {
                 Marker(item: waypoint.mapItem)
             }
 
-            ForEach(model.results) { recommendation in
+            ForEach(model.search.results) { recommendation in
                 let place = recommendation.place
                 Marker(place.name, systemImage: place.icon, coordinate: place.coordinate)
                     .tint(place.color)
@@ -38,6 +38,9 @@ struct MapHomeView: View {
         .mapControls {
             MapUserLocationButton()
             MapCompass()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            model.search.region = context.region
         }
         .onChange(of: tripSession.legs, initial: true) { _, legs in
             model.frameRoute(legs)

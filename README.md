@@ -48,7 +48,7 @@ RoadTripApp/
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
     │                          SearchIntent, Trip, Waypoint
     ├── Services/              TripSession, RouteService, PlaceSearchService,
-    │                          SearchCompleter, LocationManager
+    │                          RecommendationService, SearchCompleter, LocationManager
     └── Utilities/             Formatters (travel time, distance, gas price)
 ```
 
@@ -102,11 +102,11 @@ Each component has a `#Preview`, so you can see it in Xcode's canvas without run
 | Screen | Purpose | Status |
 |---|---|---|
 | **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
-| **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved trips, profile button for Settings. | Working; search uses sample data |
-| **Search Results** | Results for a search or chip, as `RecommendationCard`s. | Working; sample data |
+| **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved trips, profile button for Settings. Typing shows suggestions. | Working |
+| **Search Results** | Results for a search or chip, as `RecommendationCard`s. Searches the visible map with MapKit. | Working |
 | **Place Detail** | Full info for a place, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
 | **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
-| **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. | Scaffolded |
+| **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
 | **Saved Trips** | Section in Search Home. Swipe to delete. | Scaffolded (sample data) |
 | **Settings** | Sheet from the profile button. Default max detour, show gas prices, avoid tolls. | Scaffolded |
 

@@ -24,18 +24,18 @@ final class MapHomeViewModel {
         case tripPlanner
     }
 
+    let search = SearchViewModel()
+
     var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     var detent: PresentationDetent = .peek
     var path: [Route] = [] {
         didSet {
-            // Leaving search clears its pins, like Apple Maps.
-            if !path.contains(.results) { results = [] }
+            // Back at the sheet's first screen: clear the search and its pins, like Apple Maps.
+            if path.isEmpty { clearSearch() }
         }
     }
 
-    var query = ""
-    private(set) var resultsTitle = ""
-    private(set) var results: [Recommendation] = []
+    private var searchTask: Task<Void, Never>?
 
     // The highlighted pin is whichever place the sheet is showing.
     var mapSelection: Place.ID? {
@@ -51,20 +51,36 @@ final class MapHomeViewModel {
     }
 
     func recommendation(for id: Place.ID) -> Recommendation? {
-        results.first { $0.id == id }
+        search.results.first { $0.id == id }
     }
 
-    // TODO: search MapKit instead of the samples.
-    func search(_ category: PlaceCategory) {
-        showResults(titled: category.displayName,
-                    Recommendation.samples.filter { $0.place.category == category })
+    func searchCategory(_ category: PlaceCategory) {
+        let intent = SearchIntent(query: category.searchQuery, category: category,
+                                  scope: nearbyScope, preferences: [])
+        showResults { await $0.run(intent, titled: category.displayName) }
     }
 
     func submitQuery() {
-        let text = query.trimmingCharacters(in: .whitespaces)
+        let text = search.query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
-        showResults(titled: text,
-                    Recommendation.samples.filter { $0.place.name.localizedCaseInsensitiveContains(text) })
+        let intent = SearchIntent(query: text, category: nil, scope: nearbyScope, preferences: [])
+        showResults { await $0.run(intent, titled: text) }
+    }
+
+    // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
+    func select(_ suggestion: MKLocalSearchCompletion) {
+        searchTask?.cancel()
+        searchTask = Task {
+            let found = await search.run(suggestion)
+            guard !Task.isCancelled else { return }
+            if found.count == 1, let place = found.first?.place {
+                path = [.place(place.id)]
+            } else {
+                path = [.results]
+            }
+            detent = .medium
+            frame(found)
+        }
     }
 
     // Back to the map with the route in view.
@@ -78,11 +94,28 @@ final class MapHomeViewModel {
         frame(legs.map(\.polyline.boundingMapRect).reduce(MKMapRect.null) { $0.union($1) })
     }
 
-    private func showResults(titled title: String, _ found: [Recommendation]) {
-        resultsTitle = title
-        results = found
+    // The visible map, or the whole world before the map has reported where it is.
+    private var nearbyScope: SearchScope {
+        .near(search.region ?? MKCoordinateRegion(.world))
+    }
+
+    private func showResults(_ load: @escaping (SearchViewModel) async -> [Recommendation]) {
+        searchTask?.cancel()
         path = [.results]
         detent = .medium
+        searchTask = Task {
+            let found = await load(search)
+            guard !Task.isCancelled else { return }
+            frame(found)
+        }
+    }
+
+    private func clearSearch() {
+        searchTask?.cancel()
+        search.clear()
+    }
+
+    private func frame(_ found: [Recommendation]) {
         frame(found
             .map { MKMapRect(origin: MKMapPoint($0.place.coordinate), size: MKMapSize(width: 1, height: 1)) }
             .reduce(MKMapRect.null) { $0.union($1) })

@@ -5,12 +5,12 @@
 //  Created by Eric Meyer on 10/23/26.
 //
 
-import CoreLocation
+import MapKit
 import SwiftUI
 
 // A business or a plain address. Exists with or without a trip.
 struct Place: Identifiable {
-    let id = UUID()
+    var id = UUID().uuidString
 
     let name: String
     let category: PlaceCategory?   // nil for a plain address
@@ -19,4 +19,17 @@ struct Place: Identifiable {
 
     var icon: String { category?.icon ?? "mappin" }
     var color: Color { category?.color ?? .red }
+}
+
+extension Place {
+    // MapKit's ID keeps a place the same across searches, so it isn't listed twice.
+    // Pass `category` when the search already knows it: a "Fast Food" search returns plain `.restaurant`s.
+    init(mapItem: MKMapItem, category: PlaceCategory? = nil) {
+        let coordinate = mapItem.placemark.coordinate
+        self.init(id: mapItem.identifier?.rawValue ?? "\(coordinate.latitude),\(coordinate.longitude)",
+                  name: mapItem.name ?? "Unnamed place",
+                  category: category ?? mapItem.pointOfInterestCategory.flatMap(PlaceCategory.init(poi:)),
+                  coordinate: coordinate,
+                  address: mapItem.placemark.title)
+    }
 }

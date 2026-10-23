@@ -12,24 +12,39 @@ struct SearchResultsView: View {
     @Environment(MapHomeViewModel.self) private var model
 
     var body: some View {
-        List(model.results) { recommendation in
+        List(model.search.results) { recommendation in
             NavigationLink(value: MapHomeViewModel.Route.place(recommendation.id)) {
                 RecommendationCard(recommendation: recommendation)
             }
         }
         .overlay {
-            if model.results.isEmpty {
-                ContentUnavailableView.search(text: model.resultsTitle)
+            status
+        }
+        .navigationTitle(model.search.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch model.search.phase {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView()
+        case .failed(let message):
+            ContentUnavailableView("Search Failed", systemImage: "exclamationmark.triangle",
+                                   description: Text(message))
+        case .loaded(let found):
+            if found.isEmpty {
+                ContentUnavailableView.search(text: model.search.title)
             }
         }
-        .navigationTitle(model.resultsTitle)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 #Preview {
     let model = MapHomeViewModel()
-    model.search(.fastFood)
+    model.search.preview(Recommendation.samples, titled: "Fast Food")
     return NavigationStack {
         SearchResultsView()
     }

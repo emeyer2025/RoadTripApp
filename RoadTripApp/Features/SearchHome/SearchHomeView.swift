@@ -8,6 +8,7 @@
 import SwiftUI
 
 // The sheet's first screen: search bar, category chips, trip planning, and saved trips.
+// While you type, suggestions replace everything below the search bar.
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @State private var isShowingSettings = false
@@ -15,32 +16,25 @@ struct SearchHomeView: View {
 
     var body: some View {
         List {
-            Section {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(PlaceCategory.allCases) { category in
-                            Button {
-                                model.search(category)
-                            } label: {
-                                CategoryBadge(category: category)
-                            }
-                            .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
-                        }
+            if model.search.query.isEmpty {
+                chips
+
+                Section {
+                    Button("Plan a Trip", systemImage: "car.fill") {
+                        model.path.append(.tripPlanner)
                     }
-                    .padding(.horizontal)
                 }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            }
 
-            Section {
-                Button("Plan a Trip", systemImage: "car.fill") {
-                    model.path.append(.tripPlanner)
+                SavedTripsSection()
+            } else {
+                ForEach(model.search.suggestions, id: \.self) { suggestion in
+                    Button {
+                        model.select(suggestion)
+                    } label: {
+                        PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
+                    }
                 }
             }
-
-            SavedTripsSection()
         }
         .listSectionSpacing(.compact)
         .contentMargins(.top, 0, for: .scrollContent)
@@ -63,13 +57,34 @@ struct SearchHomeView: View {
         }
     }
 
+    private var chips: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(PlaceCategory.allCases) { category in
+                        Button {
+                            model.searchCategory(category)
+                        } label: {
+                            CategoryBadge(category: category)
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                    }
+                }
+                .padding(.horizontal)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
     private var searchBar: some View {
-        @Bindable var model = model
+        @Bindable var search = model.search
         return HStack {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search Maps", text: $model.query)
+                TextField("Search Maps", text: $search.query)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
                     .onSubmit(model.submitQuery)

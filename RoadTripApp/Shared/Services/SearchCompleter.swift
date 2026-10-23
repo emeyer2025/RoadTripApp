@@ -18,7 +18,8 @@ final class SearchCompleter: NSObject {
     override init() {
         super.init()
         completer.delegate = self
-        completer.resultTypes = [.pointOfInterest, .address]
+        // .query adds suggestions like "Chick-fil-A" that match many places.
+        completer.resultTypes = [.pointOfInterest, .address, .query]
     }
 
     func update(query: String, in region: MKCoordinateRegion?) {

@@ -53,7 +53,7 @@ struct TripPlannerView: View {
         .navigationTitle("Plan a Trip")
         .sheet(isPresented: $viewModel.isShowingDestinationSearch) {
             NavigationStack {
-                DestinationSearchView { item in
+                DestinationSearchView(region: mapHome.search.region) { item in
                     viewModel.addDestination(item, to: tripSession)
                 }
             }

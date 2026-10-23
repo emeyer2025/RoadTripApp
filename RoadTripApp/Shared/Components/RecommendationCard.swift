@@ -17,7 +17,11 @@ struct RecommendationCard: View {
             Label(place.name, systemImage: place.icon)
                 .font(.headline)
                 .foregroundStyle(place.color)
-            Text(recommendation.reason).font(.subheadline)
+            if let reason = recommendation.reason {
+                Text(reason).font(.subheadline)
+            } else if let address = place.address {
+                Text(address).font(.subheadline).foregroundStyle(.secondary)
+            }
             if let fit = recommendation.routeFit {
                 Text("\(fit.detourMinutes) min detour · \(fit.milesAhead, specifier: "%.1f") mi ahead")
                     .font(.caption).foregroundStyle(.secondary)

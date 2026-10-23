@@ -12,19 +12,36 @@ import MapKit
 struct DestinationSearchView: View {
     var onSelect: (MKMapItem) -> Void
 
-    @State private var viewModel = DestinationSearchViewModel()
+    @State private var viewModel: DestinationSearchViewModel
     @Environment(\.dismiss) private var dismiss
 
+    init(region: MKCoordinateRegion?, onSelect: @escaping (MKMapItem) -> Void) {
+        self.onSelect = onSelect
+        _viewModel = State(initialValue: DestinationSearchViewModel(region: region))
+    }
+
     var body: some View {
-        List(viewModel.suggestions, id: \.self) { suggestion in
-            Button {
-                Task {
-                    if let item = await viewModel.resolve(suggestion) {
-                        onSelect(item)
+        List {
+            if viewModel.choices.isEmpty {
+                ForEach(viewModel.suggestions, id: \.self) { suggestion in
+                    Button {
+                        Task {
+                            if let item = await viewModel.resolve(suggestion) {
+                                onSelect(item)
+                            }
+                        }
+                    } label: {
+                        PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
                     }
                 }
-            } label: {
-                PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
+            } else {
+                ForEach(viewModel.choices, id: \.self) { item in
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        PlaceRow(title: item.name ?? "Unnamed place", subtitle: item.placemark.title)
+                    }
+                }
             }
         }
         .searchable(text: $viewModel.query, prompt: "Where to?")
@@ -39,6 +56,6 @@ struct DestinationSearchView: View {
 
 #Preview {
     NavigationStack {
-        DestinationSearchView { _ in }
+        DestinationSearchView(region: nil) { _ in }
     }
 }
