@@ -32,7 +32,8 @@ We use **Model–View–ViewModel (MVVM)**.
 ```
 RoadTripApp/
 ├── App/                       App entry point
-│   └── RoadTripAppApp.swift
+│   ├── RoadTripAppApp.swift
+│   └── Secrets.swift          Supabase URL + key (git-ignored, see Backend setup)
 ├── Features/                  One folder per screen (View + ViewModel together)
 │   ├── MapHome/               Root: full-screen map + the bottom sheet
 │   ├── SearchHome/            Sheet's first screen: search bar, chips, saved trips
@@ -46,11 +47,18 @@ RoadTripApp/
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
     │                          PlaceRow, StatusPill, .cardBackground()
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
-    │                          SearchIntent, Trip, Waypoint
+    │                          SearchIntent, Trip, UserSettings, Waypoint
     ├── Services/              TripSession, RouteService, PlaceSearchService,
-    │                          RecommendationService, SearchCompleter, LocationManager
+    │                          RecommendationService, SearchCompleter, LocationManager,
+    │                          SupabaseService, TripRepository, SettingsRepository
     └── Utilities/             Formatters (travel time, distance, gas price), RouteGeometry,
                                previewEnvironment()
+
+supabase/                      Backend (see "Backend: Supabase" below)
+├── migrations/                The database schema, as SQL
+├── seed.sql                   Sample places
+├── tests/                     database_tests.sql (SQL Editor), api_test.py (end-to-end)
+└── Secrets.swift.example      Template for App/Secrets.swift
 ```
 
 We group **by feature** rather than by layer (one big `Views/` folder, one big `ViewModels/` folder) because:
@@ -97,6 +105,168 @@ Each component has a `#Preview`, so you can see it in Xcode's canvas without run
 - **Need a row, badge, or card?** Check `Shared/Components/` first.
 - **Building something new that another screen will also need?** Add it to `Shared/Components/` with a preview.
 - **Changing an existing component?** Tell the group first, since it changes every screen that uses it.
+
+## Backend: Supabase
+
+### Why Supabase
+
+We compared Firebase, Supabase, and running our own server, and chose **Supabase**.
+
+| | Supabase | Firebase | Self-hosted |
+|---|---|---|---|
+| Data model | Postgres tables with relationships | Documents in collections (NoSQL) | Whatever we build |
+| Fits our data? | Yes. A trip has an ordered list of places, and the same place shows up in many trips. Those relationships are what tables and foreign keys are for. | Awkward. We'd copy each place into every trip that uses it, or join documents in app code. | Yes, but we'd have to build the API, auth, and hosting ourselves. |
+| Privacy | Row Level Security: the database itself refuses to show one user another user's rows | Security rules (similar idea, different language) | We'd write and secure it ourselves |
+| Swift support | Official `supabase-swift` SDK | Official SDK | None |
+| Testing | SQL Editor and Table Editor in the dashboard | Console | Our own tools |
+| Cost / upkeep | Free tier, nothing to run | Free tier, nothing to run | We'd host and maintain a server |
+
+Our data is relational, so a relational database fits it best. Supabase gives us one without having to run a server, and Row Level Security lets us enforce privacy in the database instead of trusting the app.
+
+### How the app talks to it
+
+- **Login:** the app signs in **anonymously** the first time it opens (`SupabaseService.ensureSignedIn()`). Every user gets a real account ID with no sign-up screen, so all the privacy rules work. The session is saved in the Keychain, so it's the same user next launch. Upgrading to Sign in with Apple later keeps the same ID.
+- **Reading and writing:** `TripRepository` and `SettingsRepository` in `Shared/Services/` are the only files that talk to Supabase. ViewModels call them; views never do.
+- **Key:** the app uses the project's *publishable* key, which is safe to ship in an app because Row Level Security protects the data. It still lives in the git-ignored `App/Secrets.swift`, not in the repo.
+
+### Data model
+
+```
+auth.users (managed by Supabase)
+   │ 1
+   ├──── 1 ─ profiles
+   ├──── 1 ─ user_settings
+   └──── * ─ trips ─┬─ * ─ trip_waypoints ─ * ──┐
+                    └─ * ─ trip_stops ───── * ──┴── 1 ─ places (shared by everyone)
+```
+
+### Tables
+
+**`profiles`**: one row per user.
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid, primary key | Same as the user's login ID. Deleting the user deletes this. |
+| `display_name` | text, optional | Up to 50 characters. For a future profile screen. |
+| `created_at` | timestamp | |
+
+Created automatically by a database trigger when someone signs up, so the app never has to. Users can read and edit only their own.
+
+**`user_settings`**: what the Settings screen shows, one row per user.
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid, primary key | The owner. |
+| `default_max_detour_minutes` | integer | 1–60, default 10. The database rejects anything outside that range. |
+| `show_gas_prices` | boolean | Default on. |
+| `avoid_tolls` | boolean | Default off. |
+| `updated_at` | timestamp | Set automatically on every change. |
+
+Also created by the sign-up trigger with default values, so loading settings never finds a missing row. We kept settings separate from `profiles` because they change often and belong to a different screen.
+
+**`places`**: gas stations, coffee shops, restaurants, and plain addresses the app has seen.
+| Column | Type | Notes |
+|---|---|---|
+| `id` | text, primary key | MapKit's place identifier, the same as `Place.id` in the app. |
+| `name` | text | |
+| `category` | text, optional | `gas`, `coffee`, or `fastFood` (matches `PlaceCategory`). Empty for a plain address. Anything else is rejected. |
+| `latitude`, `longitude` | number | Must be valid coordinates. |
+| `address` | text, optional | |
+| `created_at` | timestamp | |
+
+Places are **shared across all users**. If 50 people save a trip through the same Sheetz, it's one row. They hold only public business info, so any signed-in user can read them and add new ones, but nobody can edit or delete them through the app.
+
+**`trips`**: a user's saved trips.
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid, primary key | Generated by the database. |
+| `user_id` | uuid | The owner. Filled in automatically from the login, so the app can't save a trip as someone else. |
+| `name` | text | 1–100 characters. |
+| `created_at`, `updated_at` | timestamp | |
+
+Users can only see, edit, and delete their own trips. Deleting a trip deletes its waypoints and stops.
+
+**`trip_waypoints`**: the destinations of a trip, in driving order.
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid, primary key | |
+| `trip_id` | uuid | The trip it belongs to. |
+| `place_id` | text | The place, from `places`. |
+| `position` | integer | 0 = first destination. Two waypoints in one trip can't share a position. |
+
+This is a separate table, not a list stored inside `trips`, because the order matters and the planner lets you reorder. A `position` column makes the order explicit and easy to change. It mirrors `TripSession.waypoints` in the app.
+
+**`trip_stops`**: places a user tapped "Add to Trip" on (gas, coffee, food along the way).
+| Column | Type | Notes |
+|---|---|---|
+| `trip_id` | uuid | Part of the primary key. |
+| `place_id` | text | Part of the primary key, so a place can only be added to a trip once. |
+| `added_at` | timestamp | |
+
+We kept these separate from waypoints because they mean different things: waypoints are where you're going, in order; stops are quick detours you picked from recommendations, with no order. *(The table and its security rules are done and tested; connecting the Place Detail "Add to Trip" button to it is next.)*
+
+### Other design choices
+
+- **`save_trip` database function.** Saving a trip writes to three tables. Doing that as one function call means it all succeeds or nothing is saved, so there are no half-saved trips. It runs with the caller's permissions, so the privacy rules still apply.
+- **Validation in the database.** Ranges, allowed categories, and required fields are enforced by the database with `check` constraints, so bad data is rejected even if app code has a bug.
+- **Explicit access.** We turned off Supabase's "automatically expose new tables" setting. Each table is granted to signed-in users on purpose, and signed-out requests can't read anything.
+- **Known tradeoff: shared places.** Because any signed-in user can add a place, and the first copy of a place wins, someone could in theory add a place with a misleading name before anyone else saves it. Place data is public business info, so we accepted this for now. A later fix is to have a server function fetch place details from Apple instead of trusting the app.
+- **The schema lives in the repo** as `supabase/migrations/…_initial_schema.sql`, so anyone can rebuild the database from scratch and changes show up in code review.
+
+### Testing
+
+We tested the backend three ways.
+
+**1. Local test database (before touching the real project).** We ran the migration, seed, and tests on a throwaway local Postgres database, with a small stand-in for Supabase's login system. To check the tests can actually catch problems, we deliberately broke the security rules (turned off Row Level Security on `trips`, let anyone read settings, let anyone add waypoints). The tests failed each time with the right message ("user B can see 2 of user A's trips"), then passed again once the rules were restored.
+
+**2. `supabase/tests/database_tests.sql`: in the Supabase SQL Editor.** It creates two throwaway users, acts as each one the same way the app's requests do, and runs 13 checks:
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Sign-up creates a profile and default settings | ✅ |
+| 2 | `save_trip` saves the trip, its places, and the destination order | ✅ |
+| 3 | A place used by two trips is stored once | ✅ |
+| 4 | `save_trip` rejects a trip with no destinations | ✅ |
+| 5 | A stop can be added to a trip only once | ✅ |
+| 6 | Invalid detour, category, and coordinates are rejected; valid settings save | ✅ |
+| 7 | User B can't read user A's trips, waypoints, stops, settings, or profile | ✅ |
+| 8 | User B can't edit, delete, or add to user A's data | ✅ |
+| 9 | Places are readable by every signed-in user | ✅ |
+| 10 | Signed-out requests can't read any table | ✅ |
+| 11 | User A's data is unchanged after user B's attempts | ✅ |
+| 12 | Deleting a trip deletes its waypoints and stops | ✅ |
+| 13 | Deleting a user deletes their profile, settings, and trips | ✅ |
+
+**Result on our live Supabase project: 13/13 passed.**
+
+It cleans up after itself, and if any check fails, nothing it created is kept.
+
+**3. `supabase/tests/api_test.py`: end to end over the internet.** This signs in two real anonymous users through Supabase's API and does what the app does: save trips, load them, update settings, and try to read or change the other user's data. It also checks that signed-out requests are refused. Run it with `python3 supabase/tests/api_test.py`.
+
+**Result on our live Supabase project: 23/23 passed.** The checks cover:
+
+- **Sign-up:** two anonymous users sign in, and each gets a profile and default settings automatically.
+- **Normal use:** user A saves a trip with two destinations, loads it back in the right order, adds a stop, and changes their settings.
+- **Bad data:** a 0-minute detour, an unknown category, and a trip with no destinations are all rejected with an error.
+- **Privacy:** user B gets nothing back when reading user A's trip or settings. User B's attempts to rename or delete user A's trip, add a destination to it, or create a trip in user A's name all fail, and user A's trip is unchanged afterward.
+- **Signed out:** requests with no login are refused for `trips`, `places`, and `user_settings`, and can't call `save_trip`.
+- **Cleanup:** deleting the trip also deletes its destinations.
+
+**4. Looking at the database.** After running the API test with `KEEP_DATA=1`, we checked each table in the dashboard's **Table Editor**:
+
+- **`trips`:** one row, "API test: Beach weekend", owned by the test user.
+- **`trip_waypoints`:** two rows for that trip: position 0 is API Test Sheetz and position 1 is Wilmington.
+- **`trip_stops`:** one row: Starbucks – Franklin St added to that trip.
+- **`places`:** the 6 seed places plus API Test Sheetz. Wilmington appears once, even though both the seed data and the trip use it.
+- **`profiles` and `user_settings`:** one row per test user, created by the sign-up trigger. The users who changed their settings show `default_max_detour_minutes = 25` and `avoid_tolls = true`, and `updated_at` was set automatically.
+- **Authentication → Users:** the anonymous test users, matching the IDs the script printed.
+
+We also opened the SQL tests' tables after they ran, to confirm they cleaned up after themselves (no `test-place-…` rows were left).
+
+### Setup for teammates
+
+1. Ask for an invite to the Supabase organization.
+2. Copy `supabase/Secrets.swift.example` to `RoadTripApp/App/Secrets.swift` and fill in the URL and publishable key (Project Settings → API Keys). Get the values from the group chat. **Never use the Secret / `service_role` key.**
+3. Open the project in Xcode. It downloads the `supabase-swift` package automatically.
+4. **Changing the schema?** Add a new file in `supabase/migrations/` (don't edit the old one), run it in the SQL Editor, and update `database_tests.sql`.
 
 ## Views (brainstorm)
 

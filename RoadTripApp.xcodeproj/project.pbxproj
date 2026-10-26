@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5B0C0A022E9E000100A1B2C3 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 5B0C0A032E9E000100A1B2C3 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		F84704C3306DD5E6002C6FDE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -52,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5B0C0A022E9E000100A1B2C3 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +117,7 @@
 			);
 			name = RoadTripApp;
 			packageProductDependencies = (
+				5B0C0A032E9E000100A1B2C3 /* Supabase */,
 			);
 			productName = RoadTripApp;
 			productReference = F84704B3306DD5E5002C6FDE /* RoadTripApp.app */;
@@ -195,6 +201,9 @@
 			);
 			mainGroup = F84704AA306DD5E5002C6FDE;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5B0C0A012E9E000100A1B2C3 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F84704B4306DD5E5002C6FDE /* Products */;
 			projectDirPath = "";
@@ -560,6 +569,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		5B0C0A012E9E000100A1B2C3 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.55.5;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5B0C0A032E9E000100A1B2C3 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5B0C0A012E9E000100A1B2C3 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = F84704AB306DD5E5002C6FDE /* Project object */;
 }

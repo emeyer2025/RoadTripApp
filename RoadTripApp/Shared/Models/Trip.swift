@@ -7,28 +7,18 @@
 
 import Foundation
 
-// A planned or saved road trip.
+// A saved road trip. Stored in the `trips`, `trip_waypoints`, and `trip_stops` tables.
 struct Trip: Identifiable {
-    let id = UUID()
-
+    var id = UUID()
     var name: String
-    var originName: String
-    var destinationName: String
-    var stops: [Place]
+    var destinations: [Place]     // in driving order
+    var stops: [Place] = []       // gas, coffee, or food added along the way
     var createdAt: Date = .now
-}
 
-// Hard coded trips
-extension Trip {
-    static let samples: [Trip] = [
-        Trip(name: "Weekend at the beach",
-             originName: "Chapel Hill, NC",
-             destinationName: "Wilmington, NC",
-             stops: Recommendation.samples.prefix(2).map(\.place)),
-
-        Trip(name: "Mountains",
-             originName: "Chapel Hill, NC",
-             destinationName: "Asheville, NC",
-             stops: [])
-    ]
+    // "Wilmington" or "Raleigh → Wilmington"
+    var summary: String {
+        guard let last = destinations.last else { return "No destinations" }
+        guard let first = destinations.first, destinations.count > 1 else { return last.name }
+        return "\(first.name) → \(last.name)"
+    }
 }

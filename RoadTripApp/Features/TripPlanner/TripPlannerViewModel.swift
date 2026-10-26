@@ -14,6 +14,12 @@ import Observation
 @Observable
 final class TripPlannerViewModel {
     var isShowingDestinationSearch = false
+    var isShowingSaveTrip = false
+    var tripName = ""
+    private(set) var isSaving = false
+    var saveMessage: String?
+
+    private let tripRepository = TripRepository()
 
     enum RouteStatus {
         case hidden
@@ -36,6 +42,21 @@ final class TripPlannerViewModel {
 
     func legTimeText(to waypoint: Waypoint, in trip: TripSession) -> String? {
         trip.legTravelTime(to: waypoint).map(Formatters.travelTime)
+    }
+
+    func saveTrip(from trip: TripSession) async {
+        let name = tripName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !trip.waypoints.isEmpty else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let places = trip.waypoints.map { Place(mapItem: $0.mapItem) }
+            try await tripRepository.saveTrip(name: name, destinations: places)
+            saveMessage = "Saved \"\(name)\""
+            tripName = ""
+        } catch {
+            saveMessage = "Couldn't save the trip."
+        }
     }
 
     func addDestination(_ item: MKMapItem, to trip: TripSession) {

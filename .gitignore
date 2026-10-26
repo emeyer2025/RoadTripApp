@@ -16,3 +16,4 @@ build/
 
 # Secrets (API keys, etc.)
 Secrets.xcconfig
+RoadTripApp/App/Secrets.swift

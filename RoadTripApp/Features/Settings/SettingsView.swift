@@ -14,16 +14,29 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Stops") {
-                Stepper("Default max detour: \(viewModel.defaultMaxDetourMinutes) min",
-                        value: $viewModel.defaultMaxDetourMinutes, in: 1...60)
-                Toggle("Show gas prices", isOn: $viewModel.showGasPrices)
+                Stepper("Default max detour: \(viewModel.settings.defaultMaxDetourMinutes) min",
+                        value: $viewModel.settings.defaultMaxDetourMinutes, in: 1...60)
+                Toggle("Show gas prices", isOn: $viewModel.settings.showGasPrices)
             }
 
-            Section("Route") {
-                Toggle("Avoid tolls", isOn: $viewModel.avoidTolls)
+            Section {
+                Toggle("Avoid tolls", isOn: $viewModel.settings.avoidTolls)
+            } header: {
+                Text("Route")
+            } footer: {
+                if let message = viewModel.errorMessage {
+                    Text(message).foregroundStyle(.red)
+                }
             }
         }
+        .disabled(!viewModel.isLoaded)
         .navigationTitle("Settings")
+        .task {
+            await viewModel.load()
+        }
+        .onChange(of: viewModel.settings) {
+            viewModel.scheduleSave()
+        }
     }
 }
 
