@@ -13,15 +13,20 @@ struct RoadTripAppApp: App {
     // Shared app-wide through the environment.
     @State private var locationManager: LocationManager
     @State private var tripSession: TripSession
+    @State private var settings: SettingsStore
     @State private var mapHome: MapHomeViewModel
 
     // Each one is handed what it depends on, in order.
     init() {
         let locationManager = LocationManager()
         let tripSession = TripSession(locationManager: locationManager)
+        let settings = SettingsStore()
         _locationManager = State(initialValue: locationManager)
         _tripSession = State(initialValue: tripSession)
-        _mapHome = State(initialValue: MapHomeViewModel(tripSession: tripSession, locationManager: locationManager))
+        _settings = State(initialValue: settings)
+        _mapHome = State(initialValue: MapHomeViewModel(tripSession: tripSession,
+                                                        locationManager: locationManager,
+                                                        settings: settings))
     }
 
     var body: some Scene {
@@ -29,7 +34,14 @@ struct RoadTripAppApp: App {
             MapHomeView()
                 .environment(locationManager)
                 .environment(tripSession)
+                .environment(settings)
                 .environment(mapHome)
+                .task {
+                    await settings.load()
+                }
+                .onChange(of: settings.settings.avoidTolls, initial: true) { _, avoidTolls in
+                    tripSession.avoidTolls = avoidTolls
+                }
         }
     }
 }

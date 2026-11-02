@@ -29,6 +29,11 @@ struct MapHomeView: View {
                 Marker(item: waypoint.mapItem)
             }
 
+            ForEach(tripSession.stops) { stop in
+                Marker(stop.name, systemImage: stop.icon, coordinate: stop.coordinate)
+                    .tint(stop.color)
+            }
+
             ForEach(model.search.results) { recommendation in
                 let place = recommendation.place
                 Marker(place.name, systemImage: place.icon, coordinate: place.coordinate)
@@ -51,10 +56,13 @@ struct MapHomeView: View {
         }
         .safeAreaInset(edge: .top) {
             if let message = tripSession.routeErrorMessage {
-                Text(message)
-                    .font(.subheadline)
-                    .padding(8)
-                    .cardBackground(in: .capsule)
+                HStack {
+                    Text(message)
+                    Button("Retry", action: tripSession.retryRoute)
+                }
+                .font(.subheadline)
+                .padding(8)
+                .cardBackground(in: .capsule)
             }
         }
         .sheet(isPresented: .constant(true)) {
@@ -85,6 +93,10 @@ struct MapHomeView: View {
                     case .place(let id):
                         if let recommendation = model.recommendation(for: id) {
                             PlaceDetailView(recommendation: recommendation)
+                        } else {
+                            // A stop picked mid-search can turn out to be too far off the route.
+                            ContentUnavailableView("Place Unavailable", systemImage: "mappin.slash",
+                                                   description: Text("Go back and pick another result."))
                         }
                     case .tripPlanner:
                         TripPlannerView()

@@ -9,33 +9,46 @@ import SwiftUI
 
 // App-wide preferences.
 struct SettingsView: View {
-    @State private var viewModel = SettingsViewModel()
+    @Environment(SettingsStore.self) private var store
 
     var body: some View {
+        @Bindable var store = store
         Form {
-            Section("Stops") {
-                Stepper("Default max detour: \(viewModel.settings.defaultMaxDetourMinutes) min",
-                        value: $viewModel.settings.defaultMaxDetourMinutes, in: 1...60)
-                Toggle("Show gas prices", isOn: $viewModel.settings.showGasPrices)
+            if let message = store.errorMessage, store.isReady {
+                RetryRow(message: message) {
+                    Task { await store.load() }
+                }
             }
 
-            Section {
-                Toggle("Avoid tolls", isOn: $viewModel.settings.avoidTolls)
-            } header: {
-                Text("Route")
-            } footer: {
-                if let message = viewModel.errorMessage {
-                    Text(message).foregroundStyle(.red)
+            Section("Stops") {
+                Stepper("Default max detour: \(store.settings.defaultMaxDetourMinutes) min",
+                        value: $store.settings.defaultMaxDetourMinutes, in: 1...60)
+                Toggle("Show gas prices", isOn: $store.settings.showGasPrices)
+            }
+
+            Section("Route") {
+                Toggle("Avoid tolls", isOn: $store.settings.avoidTolls)
+            }
+        }
+        .disabled(!store.isReady)
+        .overlay {
+            if !store.isReady {
+                if let message = store.errorMessage {
+                    RetryStateView(title: "Couldn't Load Settings", message: message) {
+                        Task { await store.load() }
+                    }
+                    .background(.background)
+                } else {
+                    ProgressView("Loading settings…")
                 }
             }
         }
-        .disabled(!viewModel.isLoaded)
         .navigationTitle("Settings")
         .task {
-            await viewModel.load()
+            await store.load()
         }
-        .onChange(of: viewModel.settings) {
-            viewModel.scheduleSave()
+        .onChange(of: store.settings) {
+            store.scheduleSave()
         }
     }
 }
@@ -44,4 +57,5 @@ struct SettingsView: View {
     NavigationStack {
         SettingsView()
     }
+    .previewEnvironment()
 }

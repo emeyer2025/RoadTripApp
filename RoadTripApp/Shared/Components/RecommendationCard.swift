@@ -9,6 +9,7 @@ import SwiftUI
 
 struct RecommendationCard: View {
     let recommendation: Recommendation
+    var showsGasPrice = true
 
     private var place: Place { recommendation.place }
 
@@ -22,13 +23,19 @@ struct RecommendationCard: View {
             } else if let address = place.address {
                 Text(address).font(.subheadline).foregroundStyle(.secondary)
             }
-            if let fit = recommendation.routeFit {
+            if recommendation.isCheckingFit {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking detour…")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            } else if let fit = recommendation.routeFit {
                 Text("\(fit.detourMinutes) min detour · \(fit.milesAhead, specifier: "%.1f") mi ahead")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             HStack {
-                if let price = recommendation.gasPrice {
+                if showsGasPrice, let price = recommendation.gasPrice {
                     StatusPill(Formatters.gasPrice(price), color: place.color)
                 }
                 if let open = recommendation.isOpenNow {

@@ -113,6 +113,23 @@ status, _ = request("POST", "/rest/v1/trip_stops", token_a,
                     {"trip_id": trip_id, "place_id": "seed-starbucks-franklin"})
 check("user A can add a stop to their trip", status == 201, f"{status}")
 
+# The app's "Add to Trip": add the place if it's new (keeping any existing copy), then link it.
+new_stop = {"id": "api-test-coffee", "name": "API Test Coffee", "category": "coffee",
+            "latitude": 35.70, "longitude": -78.50, "address": "Garner, NC"}
+for attempt in ("adds", "ignores a repeat of"):
+    status, body = request("POST", "/rest/v1/places?on_conflict=id", token_a, [new_stop],
+                           prefer="resolution=ignore-duplicates")
+    check(f"saving a stop {attempt} a place", status == 201, f"{status} {body}")
+
+status, _ = request("POST", "/rest/v1/trip_stops", token_a,
+                    [{"trip_id": trip_id, "place_id": "api-test-coffee"}])
+check("user A can link the new stop to their trip", status == 201, f"{status}")
+
+status, rows = request("GET", f"/rest/v1/trips?select=trip_stops(places(id))&id=eq.{trip_id}", token_a)
+stop_ids = sorted(s["places"]["id"] for s in rows[0]["trip_stops"]) if rows else []
+check("stops load back with their trip",
+      status == 200 and stop_ids == ["api-test-coffee", "seed-starbucks-franklin"], f"{status} {rows}")
+
 status, _ = request("PATCH", f"/rest/v1/user_settings?user_id=eq.{user_a}", token_a,
                     {"default_max_detour_minutes": 25, "avoid_tolls": True})
 check("user A can update their settings", status == 204, f"{status}")

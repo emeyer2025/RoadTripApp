@@ -13,18 +13,27 @@ import Observation
 final class SavedTripsViewModel {
     var trips: [Trip] = []
     private(set) var isLoading = false
-    var errorMessage: String?
+    private(set) var isShowingOfflineCopy = false
+    private(set) var errorMessage: String?
 
     private let repository = TripRepository()
 
+    // Shows the copy on this phone right away, then swaps in fresh data if it can get it.
     func load() async {
+        guard !isLoading else { return }
+        if trips.isEmpty {
+            trips = repository.cachedTrips()
+        }
         isLoading = true
         defer { isLoading = false }
         do {
             trips = try await repository.fetchTrips()
+            isShowingOfflineCopy = false
             errorMessage = nil
         } catch {
-            errorMessage = "Couldn't load saved trips."
+            guard !Task.isCancelled else { return }
+            isShowingOfflineCopy = !trips.isEmpty
+            errorMessage = trips.isEmpty ? error.userMessage : nil
         }
     }
 
@@ -38,7 +47,7 @@ final class SavedTripsViewModel {
                 }
             } catch {
                 await load()   // puts back anything that wasn't deleted
-                errorMessage = "Couldn't delete the trip."
+                errorMessage = "Couldn't delete the trip. \(error.userMessage)"
             }
         }
     }

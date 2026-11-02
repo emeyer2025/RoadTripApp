@@ -21,20 +21,60 @@ struct TripRepository {
             .order("created_at", ascending: false)
             .execute()
             .value
+        saveCache(rows)
         return rows.map(\.trip)
     }
 
-    // Saves the trip, any new places, and the destination order in one database call.
+    // The last trips loaded on this phone, for when there's no signal.
+    func cachedTrips() -> [Trip] {
+        loadCache().map(\.trip)
+    }
+
+    // Saves the trip, any new places, and the destination order in one database call,
+    // then its stops. If the stops fail, the trip is removed so a retry doesn't leave a copy.
     @discardableResult
-    func saveTrip(name: String, destinations: [Place]) async throws -> Trip.ID {
+    func saveTrip(name: String, destinations: [Place], stops: [Place] = []) async throws -> Trip.ID {
         try await SupabaseService.ensureSignedIn()
         let params = SaveTripParams(tripName: name, places: destinations.map(PlaceRecord.init))
-        return try await client.rpc("save_trip", params: params).execute().value
+        let id: Trip.ID = try await client.rpc("save_trip", params: params).execute().value
+        guard !stops.isEmpty else { return id }
+        do {
+            try await client.from("places")
+                .upsert(stops.map(PlaceRecord.init), onConflict: "id", ignoreDuplicates: true)
+                .execute()
+            try await client.from("trip_stops")
+                .insert(stops.map { NewStopRecord(tripID: id, placeID: $0.id) })
+                .execute()
+            return id
+        } catch {
+            try? await deleteTrip(id: id)
+            throw error
+        }
     }
 
     func deleteTrip(id: Trip.ID) async throws {
         try await SupabaseService.ensureSignedIn()
         try await client.from("trips").delete().eq("id", value: id).execute()
+        saveCache(loadCache().filter { $0.id != id })
+    }
+
+    // MARK: - Offline copy
+
+    // One file per user, so a future login can't show someone else's trips.
+    private var cacheURL: URL? {
+        guard let userID = client.auth.currentUser?.id else { return nil }
+        return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("saved-trips-\(userID.uuidString).json")
+    }
+
+    private func saveCache(_ rows: [TripRecord]) {
+        guard let cacheURL, let data = try? JSONEncoder().encode(rows) else { return }
+        try? data.write(to: cacheURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private func loadCache() -> [TripRecord] {
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL) else { return [] }
+        return (try? JSONDecoder().decode([TripRecord].self, from: data)) ?? []
     }
 }
 
@@ -50,6 +90,16 @@ private struct SaveTripParams: Encodable {
     enum CodingKeys: String, CodingKey {
         case tripName = "trip_name"
         case places
+    }
+}
+
+private struct NewStopRecord: Encodable {
+    let tripID: UUID
+    let placeID: String
+
+    enum CodingKeys: String, CodingKey {
+        case tripID = "trip_id"
+        case placeID = "place_id"
     }
 }
 
@@ -79,7 +129,7 @@ private struct PlaceRecord: Codable {
     }
 }
 
-private struct TripRecord: Decodable {
+private struct TripRecord: Codable {
     let id: UUID
     let name: String
     let createdAt: Date
@@ -93,12 +143,12 @@ private struct TripRecord: Decodable {
         case stops = "trip_stops"
     }
 
-    struct WaypointRecord: Decodable {
+    struct WaypointRecord: Codable {
         let position: Int
         let places: PlaceRecord
     }
 
-    struct StopRecord: Decodable {
+    struct StopRecord: Codable {
         let places: PlaceRecord
     }
 

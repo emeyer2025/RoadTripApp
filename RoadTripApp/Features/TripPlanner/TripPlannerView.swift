@@ -43,19 +43,44 @@ struct TripPlannerView: View {
                 routeSummary
             }
 
+            if !tripSession.stops.isEmpty {
+                Section("Stops") {
+                    ForEach(tripSession.stops) { stop in
+                        PlaceRow(title: stop.name, subtitle: stop.address, systemImage: stop.icon)
+                    }
+                    .onDelete(perform: tripSession.removeStops)
+                }
+            }
+
             Section {
                 Button("Start Trip") {
                     mapHome.startTrip()
                 }
                 .disabled(!tripSession.canStartTrip)
 
-                Button("Save Trip", systemImage: "bookmark") {
-                    viewModel.isShowingSaveTrip = true
+                Button {
+                    viewModel.beginSaving(tripSession)
+                } label: {
+                    HStack {
+                        Label(viewModel.isSaving ? "Saving…" : "Save Trip", systemImage: "bookmark")
+                        Spacer()
+                        if viewModel.isSaving {
+                            ProgressView()
+                        }
+                    }
                 }
                 .disabled(!tripSession.canStartTrip || viewModel.isSaving)
             } footer: {
                 if let message = viewModel.saveMessage {
-                    Text(message)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(message)
+                            .foregroundStyle(viewModel.saveFailed ? .red : .secondary)
+                        if viewModel.saveFailed {
+                            Button("Try Again") {
+                                Task { await viewModel.saveTrip(from: tripSession) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -85,7 +110,10 @@ struct TripPlannerView: View {
         case .hidden:
             EmptyView()
         case .failed(let message):
-            Text(message).foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message).foregroundStyle(.red)
+                Button("Try Again", action: tripSession.retryRoute)
+            }
         case .ready(let summary):
             Text(summary)
         case .locationDenied:

@@ -17,7 +17,8 @@ final class TripPlannerViewModel {
     var isShowingSaveTrip = false
     var tripName = ""
     private(set) var isSaving = false
-    var saveMessage: String?
+    private(set) var saveFailed = false
+    private(set) var saveMessage: String?
 
     private let tripRepository = TripRepository()
 
@@ -44,18 +45,31 @@ final class TripPlannerViewModel {
         trip.legTravelTime(to: waypoint).map(Formatters.travelTime)
     }
 
+    // Starts from the trip's name when it's already saved.
+    func beginSaving(_ trip: TripSession) {
+        tripName = trip.savedTrip?.name ?? ""
+        isShowingSaveTrip = true
+    }
+
     func saveTrip(from trip: TripSession) async {
         let name = tripName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, !trip.waypoints.isEmpty else { return }
+        guard !name.isEmpty, !trip.waypoints.isEmpty, !isSaving else { return }
         isSaving = true
+        saveFailed = false
+        saveMessage = nil
         defer { isSaving = false }
         do {
-            let places = trip.waypoints.map { Place(mapItem: $0.mapItem) }
-            try await tripRepository.saveTrip(name: name, destinations: places)
+            let id = try await tripRepository.saveTrip(name: name,
+                                                       destinations: trip.waypoints.map(\.place),
+                                                       stops: trip.stops)
+            if let previous = trip.savedTrip {
+                try? await tripRepository.deleteTrip(id: previous.id)
+            }
+            trip.markSaved(id: id, name: name)
             saveMessage = "Saved \"\(name)\""
-            tripName = ""
         } catch {
-            saveMessage = "Couldn't save the trip."
+            saveFailed = true
+            saveMessage = "Couldn't save the trip. \(error.userMessage)"
         }
     }
 

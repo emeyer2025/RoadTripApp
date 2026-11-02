@@ -9,40 +9,55 @@ import SwiftUI
 
 // The user's saved trips, shown as a section in the map's bottom sheet.
 struct SavedTripsSection: View {
-    @State private var viewModel = SavedTripsViewModel()
+    let viewModel: SavedTripsViewModel
+    var onOpen: (Trip) -> Void
 
     var body: some View {
         Section {
             if let message = viewModel.errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-            } else if viewModel.trips.isEmpty && !viewModel.isLoading {
-                Text("No saved trips yet")
-                    .foregroundStyle(.secondary)
+                RetryRow(message: message, retry: reload)
+            } else if viewModel.isShowingOfflineCopy {
+                RetryRow(message: "Offline. Showing your last saved copy.", retry: reload)
             }
+
+            if viewModel.trips.isEmpty {
+                if viewModel.isLoading {
+                    PlaceRowSkeleton()
+                    PlaceRowSkeleton()
+                } else if viewModel.errorMessage == nil {
+                    Text("No saved trips yet")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             ForEach(viewModel.trips) { trip in
-                // TODO: open the trip by loading trip.destinations into TripSession
-                PlaceRow(title: trip.name,
-                         subtitle: trip.summary,
-                         systemImage: "bookmark.fill")
+                Button {
+                    onOpen(trip)
+                } label: {
+                    PlaceRow(title: trip.name,
+                             subtitle: trip.summary,
+                             systemImage: "bookmark.fill")
+                }
+                .buttonStyle(.plain)
             }
             .onDelete(perform: viewModel.delete)
         } header: {
             HStack {
                 Text("Saved Trips")
-                if viewModel.isLoading {
-                    ProgressView()
+                if viewModel.isLoading && !viewModel.trips.isEmpty {
+                    ProgressView().controlSize(.mini)
                 }
             }
         }
-        .task {
-            await viewModel.load()
-        }
+    }
+
+    private func reload() {
+        Task { await viewModel.load() }
     }
 }
 
 #Preview {
     List {
-        SavedTripsSection()
+        SavedTripsSection(viewModel: SavedTripsViewModel()) { _ in }
     }
 }

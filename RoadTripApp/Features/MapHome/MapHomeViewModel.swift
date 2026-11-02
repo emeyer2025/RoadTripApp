@@ -24,9 +24,6 @@ final class MapHomeViewModel {
         case tripPlanner
     }
 
-    // TODO: read from the user's profile
-    static let defaultMaxDetourMinutes = 10
-
     let search = SearchViewModel()
 
     var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -39,12 +36,15 @@ final class MapHomeViewModel {
     }
 
     private var searchTask: Task<Void, Never>?
+    private var repeatLastSearch: (() -> Void)?
     private let tripSession: TripSession
     private let locationManager: LocationManager
+    private let settings: SettingsStore
 
-    init(tripSession: TripSession, locationManager: LocationManager) {
+    init(tripSession: TripSession, locationManager: LocationManager, settings: SettingsStore) {
         self.tripSession = tripSession
         self.locationManager = locationManager
+        self.settings = settings
     }
 
     // The highlighted pin is whichever place the sheet is showing.
@@ -79,18 +79,28 @@ final class MapHomeViewModel {
 
     // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
     func select(_ suggestion: MKLocalSearchCompletion) {
+        repeatLastSearch = { [weak self] in self?.select(suggestion) }
         searchTask?.cancel()
+        path = [.results]
+        detent = .medium
         searchTask = Task {
             let found = await search.run(suggestion)
             guard !Task.isCancelled else { return }
             if found.count == 1, let place = found.first?.place {
                 path = [.place(place.id)]
-            } else {
-                path = [.results]
             }
-            detent = .medium
             frame(found)
         }
+    }
+
+    func retrySearch() {
+        repeatLastSearch?()
+    }
+
+    // Puts a saved trip back in the planner, ready to drive or edit.
+    func open(_ trip: Trip) {
+        tripSession.load(trip)
+        path.append(.tripPlanner)
     }
 
     // Back to the map with the route in view.
@@ -108,13 +118,15 @@ final class MapHomeViewModel {
     // or the whole world before the map has reported where it is.
     private var searchScope: SearchScope {
         if tripSession.isRouteCurrent {
-            .alongRoute(maxDetourMinutes: Self.defaultMaxDetourMinutes)
+            .alongRoute(maxDetourMinutes: settings.settings.defaultMaxDetourMinutes,
+                        avoidTolls: settings.settings.avoidTolls)
         } else {
             .near(search.region ?? MKCoordinateRegion(.world))
         }
     }
 
     private func showResults(_ intent: SearchIntent, titled title: String) {
+        repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title) }
         let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
         let location = locationManager.currentLocation
 
@@ -130,6 +142,7 @@ final class MapHomeViewModel {
 
     private func clearSearch() {
         searchTask?.cancel()
+        repeatLastSearch = nil
         search.clear()
     }
 

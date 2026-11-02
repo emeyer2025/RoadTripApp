@@ -17,7 +17,7 @@ We use **Model–View–ViewModel (MVVM)**.
 
 - **It's how SwiftUI is designed.** SwiftUI views are lightweight and rebuild whenever state changes. That state has to live somewhere, and an `@Observable` ViewModel is the natural home for it. In MVC, the SwiftUI view ends up acting as both View and Controller, which gets messy.
 - **Testable.** ViewModels are plain Swift classes with no UI, so we can unit test logic (filtering stops, building search requests) without running the app.
-- **Easier to split across 4 people.** Every screen is its own View + ViewModel pair, so two people rarely edit the same file.
+- **Easier to split across 4 people.** Screens with their own logic are a View + ViewModel pair, so two people rarely edit the same file.
 
 ### Conventions
 
@@ -45,14 +45,16 @@ RoadTripApp/
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
-    │                          PlaceRow, StatusPill, .cardBackground()
+    │                          PlaceRow, StatusPill, .cardBackground(),
+    │                          loading placeholders, retry views
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
     │                          SearchIntent, Trip, UserSettings, Waypoint
     ├── Services/              TripSession, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
-    │                          SupabaseService, TripRepository, SettingsRepository
+    │                          SupabaseService, TripRepository, SettingsRepository,
+    │                          SettingsStore
     └── Utilities/             Formatters (travel time, distance, gas price), RouteGeometry,
-                               previewEnvironment()
+                               UserFacingError, previewEnvironment()
 
 supabase/                      Backend (see "Backend: Supabase" below)
 ├── migrations/                The database schema, as SQL
@@ -127,6 +129,7 @@ Our data is relational, so a relational database fits it best. Supabase gives us
 
 - **Login:** the app signs in **anonymously** the first time it opens (`SupabaseService.ensureSignedIn()`). Every user gets a real account ID with no sign-up screen, so all the privacy rules work. The session is saved in the Keychain, so it's the same user next launch. Upgrading to Sign in with Apple later keeps the same ID.
 - **Reading and writing:** `TripRepository` and `SettingsRepository` in `Shared/Services/` are the only files that talk to Supabase. ViewModels call them; views never do.
+- **API style: REST.** The app uses Supabase's auto-generated REST API through the official Swift SDK. We compared it with GraphQL and stayed with REST. GraphQL's biggest advantage is getting nested data in one request, and our REST query already gets a trip, its destinations, and their places in one call. The SDK supports REST directly, while GraphQL would add another library or hand-written requests. Most of the app's data also comes from MapKit, so GraphQL would only affect trips and settings.
 - **Key:** the app uses the project's *publishable* key, which is safe to ship in an app because Row Level Security protects the data. It still lives in the git-ignored `App/Secrets.swift`, not in the repo.
 
 ### Data model
@@ -201,7 +204,7 @@ This is a separate table, not a list stored inside `trips`, because the order ma
 | `place_id` | text | Part of the primary key, so a place can only be added to a trip once. |
 | `added_at` | timestamp | |
 
-We kept these separate from waypoints because they mean different things: waypoints are where you're going, in order; stops are quick detours you picked from recommendations, with no order. *(The table and its security rules are done and tested; connecting the Place Detail "Add to Trip" button to it is next.)*
+We kept these separate from waypoints because they mean different things: waypoints are where you're going, in order; stops are quick detours you picked from recommendations, with no order.
 
 ### Other design choices
 
@@ -241,10 +244,10 @@ It cleans up after itself, and if any check fails, nothing it created is kept.
 
 **3. `supabase/tests/api_test.py`: end to end over the internet.** This signs in two real anonymous users through Supabase's API and does what the app does: save trips, load them, update settings, and try to read or change the other user's data. It also checks that signed-out requests are refused. Run it with `python3 supabase/tests/api_test.py`.
 
-**Result on our live Supabase project: 23/23 passed.** The checks cover:
+**Result on our live Supabase project: 27/27 passed.** The checks cover:
 
 - **Sign-up:** two anonymous users sign in, and each gets a profile and default settings automatically.
-- **Normal use:** user A saves a trip with two destinations, loads it back in the right order, adds a stop, and changes their settings.
+- **Normal use:** user A saves a trip with two destinations, loads it back in the right order, adds stops (including a brand-new place, and repeating it safely), loads them back, and changes their settings.
 - **Bad data:** a 0-minute detour, an unknown category, and a trip with no destinations are all rejected with an error.
 - **Privacy:** user B gets nothing back when reading user A's trip or settings. User B's attempts to rename or delete user A's trip, add a destination to it, or create a trip in user A's name all fail, and user A's trip is unchanged afterward.
 - **Signed out:** requests with no login are refused for `trips`, `places`, and `user_settings`, and can't call `save_trip`.
@@ -254,12 +257,10 @@ It cleans up after itself, and if any check fails, nothing it created is kept.
 
 - **`trips`:** one row, "API test: Beach weekend", owned by the test user.
 - **`trip_waypoints`:** two rows for that trip: position 0 is API Test Sheetz and position 1 is Wilmington.
-- **`trip_stops`:** one row: Starbucks – Franklin St added to that trip.
-- **`places`:** the 6 seed places plus API Test Sheetz. Wilmington appears once, even though both the seed data and the trip use it.
+- **`trip_stops`:** the stops added to that trip, such as Starbucks – Franklin St.
+- **`places`:** the 6 seed places plus the API test places. Wilmington appears once, even though both the seed data and the trip use it.
 - **`profiles` and `user_settings`:** one row per test user, created by the sign-up trigger. The users who changed their settings show `default_max_detour_minutes = 25` and `avoid_tolls = true`, and `updated_at` was set automatically.
 - **Authentication → Users:** the anonymous test users, matching the IDs the script printed.
-
-We also opened the SQL tests' tables after they ran, to confirm they cleaned up after themselves (no `test-place-…` rows were left).
 
 ### Setup for teammates
 
@@ -268,6 +269,46 @@ We also opened the SQL tests' tables after they ran, to confirm they cleaned up 
 3. Open the project in Xcode. It downloads the `supabase-swift` package automatically.
 4. **Changing the schema?** Add a new file in `supabase/migrations/` (don't edit the old one), run it in the SQL Editor, and update `database_tests.sql`.
 
+## Real data, loading, and errors
+
+Every screen now shows real data and has a planned answer for "still loading" and "something went wrong."
+
+| Screen | Data comes from | While loading | If it fails |
+|---|---|---|---|
+| Search Results | MapKit | Skeleton cards, then stops appear as they're found | Friendly message + Try Again |
+| Tapping a suggestion | MapKit | Opens Search Results right away with skeletons | Friendly message + Try Again |
+| Search suggestions | MapKit | Updates as you type | "Suggestions aren't available" message |
+| Destination Search | MapKit | Spinner on the row you tapped | Retry row |
+| Trip Planner route | MapKit | "Calculating route…" | Message + Try Again (also on the map) |
+| Saved Trips | Supabase + copy on the phone | Skeleton rows on first load, small spinner on refresh | Offline copy, or Retry row if there's no copy |
+| Save Trip | Supabase | "Saving…" with a spinner | Message + Try Again, and your trip name is kept |
+| Settings | Supabase + copy on the phone | "Loading settings…" on first load | Offline copy, or a full-screen Try Again |
+| Place Detail | MapKit (address, phone, website) | Passed in from search, so nothing to load | Nothing to fail |
+
+Empty states are covered too: "No saved trips yet" and "No results."
+
+### Long load times
+
+Searching along a route is our slowest feature. It makes several place searches, then a drive-time request for each candidate. We handle that wait in a few ways:
+
+- **Progressive results.** Stops appear as soon as they're found, marked "Checking detour…", and fill in as each drive time comes back. Stops that turn out to be too far off the route drop out. The user can tap a result before the whole search finishes.
+- **Skeletons instead of spinners.** Gray placeholders match the shape of the real card, so the layout doesn't jump. They respect the iPhone's Reduce Motion setting.
+- **Progress messages.** The screen says what it's doing: "Searching the next 60 miles…", then "Checking 10 stops for detour time…".
+- **Honest about slowness.** After 5 seconds the screen says it's taking longer than usual. After 30 seconds it stops waiting and offers Try Again. An answer that arrives after that is ignored.
+- **Works in dead zones.** Road trips lose signal. Saved trips and settings keep a copy on the phone, so they appear instantly and still work offline. Settings changed offline sync the next time the app connects.
+
+We also stopped treating lost signal as "no results." If every lookup fails, the app now shows an error instead of an empty list. Error messages are written in plain language in `UserFacingError.swift`.
+
+### Settings that now do something
+
+- **Default max detour** limits along-route search.
+- **Avoid tolls** changes planned routes and detour times.
+- **Show gas prices** controls the price tag. MapKit doesn't provide gas prices, so no live prices appear yet.
+
+### Testing
+
+`RoadTripAppTests` covers the slow warning, the timeout, late and outdated results being ignored, partial results, friendly errors, reopening a saved trip, stops, and the phone copy of settings. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 tests failed as expected.
+
 ## Views (brainstorm)
 
 | Screen | Purpose | Status |
@@ -275,11 +316,11 @@ We also opened the SQL tests' tables after they ran, to confirm they cleaned up 
 | **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
 | **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved trips, profile button for Settings. Typing shows suggestions. | Working |
 | **Search Results** | Results for a search or chip, as `RecommendationCard`s. With a route planned, searches along it (detour + miles ahead); otherwise searches the visible map. | Working |
-| **Place Detail** | Full info for a place, "Add to Trip", "Directions in Apple Maps". | Scaffolded |
+| **Place Detail** | Address, phone, website, "Add to Trip", "Directions in Apple Maps". | Working |
 | **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
 | **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
-| **Saved Trips** | Section in Search Home. Swipe to delete. | Scaffolded (sample data) |
-| **Settings** | Sheet from the profile button. Default max detour, show gas prices, avoid tolls. | Scaffolded |
+| **Saved Trips** | Section in Search Home. Tap to reopen in the planner, swipe to delete. | Working |
+| **Settings** | Sheet from the profile button. Default max detour, show gas prices, avoid tolls. | Working |
 
 ### Navigation flow
 

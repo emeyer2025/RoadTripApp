@@ -11,6 +11,7 @@ import SwiftUI
 // While you type, suggestions replace everything below the search bar.
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
+    @State private var savedTrips = SavedTripsViewModel()
     @State private var isShowingSettings = false
     @FocusState private var isSearchFocused: Bool
 
@@ -25,8 +26,14 @@ struct SearchHomeView: View {
                     }
                 }
 
-                SavedTripsSection()
+                SavedTripsSection(viewModel: savedTrips, onOpen: model.open)
             } else {
+                if model.search.suggestionsDidFail {
+                    Label("Suggestions aren't available right now. Press Search to try anyway.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(model.search.suggestions, id: \.self) { suggestion in
                     Button {
                         model.select(suggestion)
@@ -42,6 +49,12 @@ struct SearchHomeView: View {
             searchBar
         }
         .toolbar(.hidden, for: .navigationBar)
+        // Refreshes on launch and each time you come back here, e.g. after saving a trip.
+        .task(id: model.path.isEmpty) {
+            if model.path.isEmpty {
+                await savedTrips.load()
+            }
+        }
         .onChange(of: isSearchFocused) { _, focused in
             if focused { model.detent = .large }
         }

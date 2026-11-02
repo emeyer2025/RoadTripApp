@@ -18,8 +18,9 @@ enum RouteError: LocalizedError {
 
 struct RouteService {
     func route(from origin: CLLocationCoordinate2D,
-               to destination: CLLocationCoordinate2D) async throws -> MKRoute {
-        let response = try await MKDirections(request: request(from: origin, to: destination)).calculate()
+               to destination: CLLocationCoordinate2D,
+               avoidTolls: Bool = false) async throws -> MKRoute {
+        let response = try await MKDirections(request: request(from: origin, to: destination, avoidTolls: avoidTolls)).calculate()
 
         guard let route = response.routes.first else {
             throw RouteError.noRouteFound
@@ -29,16 +30,20 @@ struct RouteService {
 
     // Drive time only. Lighter than a full route when you don't need the path.
     func travelTime(from origin: CLLocationCoordinate2D,
-                    to destination: CLLocationCoordinate2D) async throws -> TimeInterval {
-        try await MKDirections(request: request(from: origin, to: destination)).calculateETA().expectedTravelTime
+                    to destination: CLLocationCoordinate2D,
+                    avoidTolls: Bool = false) async throws -> TimeInterval {
+        try await MKDirections(request: request(from: origin, to: destination, avoidTolls: avoidTolls))
+            .calculateETA().expectedTravelTime
     }
 
     private func request(from origin: CLLocationCoordinate2D,
-                         to destination: CLLocationCoordinate2D) -> MKDirections.Request {
+                         to destination: CLLocationCoordinate2D,
+                         avoidTolls: Bool) -> MKDirections.Request {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
         request.transportType = .automobile
+        request.tollPreference = avoidTolls ? .avoid : .any
         return request
     }
 }

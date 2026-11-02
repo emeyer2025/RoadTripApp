@@ -11,7 +11,19 @@ import MapKit
 struct Waypoint: Identifiable {
     let id = UUID()
     let mapItem: MKMapItem
+    let place: Place
 
-    var name: String { mapItem.name ?? "Unnamed place" }
-    var coordinate: CLLocationCoordinate2D { mapItem.placemark.coordinate }
+    init(mapItem: MKMapItem) {
+        self.mapItem = mapItem
+        place = Place(mapItem: mapItem)
+    }
+
+    // For a destination coming back from a saved trip.
+    init(place: Place) {
+        self.place = place
+        mapItem = place.mapItem
+    }
+
+    var name: String { place.name }
+    var coordinate: CLLocationCoordinate2D { place.coordinate }
 }

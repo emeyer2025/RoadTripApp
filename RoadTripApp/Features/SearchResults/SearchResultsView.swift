@@ -8,37 +8,44 @@
 import SwiftUI
 
 // Results for a search or a category chip. Each row opens that place's detail.
+// Long searches fill in as they go: status on top, stops as they're found, skeletons until the first one.
 struct SearchResultsView: View {
     @Environment(MapHomeViewModel.self) private var model
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
-        List(model.search.results) { recommendation in
-            NavigationLink(value: MapHomeViewModel.Route.place(recommendation.id)) {
-                RecommendationCard(recommendation: recommendation)
+        List {
+            if case .loading(let status, let found) = model.search.phase {
+                LoadingStatusRow(text: status, isSlow: model.search.isSlow)
+                if found.isEmpty {
+                    ForEach(0..<4, id: \.self) { _ in
+                        RecommendationSkeleton()
+                    }
+                }
+            }
+
+            ForEach(model.search.results) { recommendation in
+                NavigationLink(value: MapHomeViewModel.Route.place(recommendation.id)) {
+                    RecommendationCard(recommendation: recommendation,
+                                       showsGasPrice: settings.settings.showGasPrices)
+                }
             }
         }
+        .animation(.default, value: model.search.results.map(\.id))
         .overlay {
-            status
+            switch model.search.phase {
+            case .idle, .loading:
+                EmptyView()
+            case .failed(let message):
+                RetryStateView(title: "Search Failed", message: message, retry: model.retrySearch)
+            case .loaded(let found):
+                if found.isEmpty {
+                    ContentUnavailableView.search(text: model.search.title)
+                }
+            }
         }
         .navigationTitle(model.search.title)
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        switch model.search.phase {
-        case .idle:
-            EmptyView()
-        case .loading:
-            ProgressView()
-        case .failed(let message):
-            ContentUnavailableView("Search Failed", systemImage: "exclamationmark.triangle",
-                                   description: Text(message))
-        case .loaded(let found):
-            if found.isEmpty {
-                ContentUnavailableView.search(text: model.search.title)
-            }
-        }
     }
 }
 
