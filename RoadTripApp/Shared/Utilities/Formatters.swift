@@ -20,9 +20,4 @@ enum Formatters {
         Measurement(value: meters, unit: UnitLength.meters)
             .formatted(.measurement(width: .abbreviated, usage: .road))
     }
-
-    // 2.94 → "$2.94/gal"
-    static func gasPrice(_ dollarsPerGallon: Double) -> String {
-        String(format: "$%.2f/gal", dollarsPerGallon)
-    }
 }

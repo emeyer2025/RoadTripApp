@@ -12,7 +12,6 @@ struct Recommendation: Identifiable {
     let place: Place
     var routeFit: RouteFit? = nil   // nil when searching near a point instead of along a route
     var reason: String? = nil       // why it was picked; nil until AI ranking writes one
-    var gasPrice: Double? = nil   // as of this search
     var isOpenNow: Bool? = nil    // as of this search
 
     var id: Place.ID { place.id }
@@ -25,8 +24,8 @@ extension Recommendation {
             place: Place(name: "Shell – East Franklin", category: .gas,
                          coordinate: CLLocationCoordinate2D(latitude: 35.9245, longitude: -79.0400)),
             routeFit: RouteFit(detourMinutes: 3, milesAhead: 1.8),
-            reason: "Cheapest gas before you hit 15-501",
-            gasPrice: 2.94, isOpenNow: true),
+            reason: "Last gas before you hit 15-501",
+            isOpenNow: true),
 
         Recommendation(
             place: Place(name: "Time-Out", category: .fastFood,

@@ -29,7 +29,7 @@ begin
   select count(*) into n from public.profiles where id in (user_a, user_b);
   if n <> 2 then raise exception 'FAILED: sign-up should create a profile per user, found %', n; end if;
   select count(*) into n from public.user_settings
-    where user_id = user_a and default_max_detour_minutes = 10 and show_gas_prices and not avoid_tolls;
+    where user_id = user_a and default_max_detour_minutes = 10 and not avoid_tolls;
   if n <> 1 then raise exception 'FAILED: sign-up should create default settings'; end if;
   results := array_append(results, 'PASS  sign-up creates a profile and default settings');
 

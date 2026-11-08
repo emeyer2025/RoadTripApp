@@ -51,7 +51,7 @@ RoadTripApp/
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository
-    └── Utilities/             Formatters (travel time, distance, gas price), RouteGeometry,
+    └── Utilities/             Formatters (travel time, distance), RouteGeometry,
                                previewEnvironment()
 
 supabase/                      Backend (see "Backend: Supabase" below)
@@ -91,12 +91,12 @@ We didn't build a large component library up front. We only pulled out pieces th
 
 | Component | What it is | Used in |
 |---|---|---|
-| `RecommendationCard` | Summary of a result: name, reason, detour, price, open/closed | Search Results, Place Detail |
+| `RecommendationCard` | Summary of a result: name, reason, detour, open/closed | Search Results, Place Detail |
 | `CategoryBadge` | A category's icon and name in its color | Search Home chips (and anywhere a category is shown) |
 | `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Places, Trip Planner |
-| `StatusPill` | Small colored tag (`Open`, `Closed`, `$2.94/gal`) | `RecommendationCard` |
+| `StatusPill` | Small colored tag (`Open`, `Closed`) | `RecommendationCard` |
 | `.cardBackground()` | Frosted background for things floating over the map | Map Home (route error banner) |
-| `Formatters` | Travel time, distance, and gas price text | Trip Planner, `StatusPill` |
+| `Formatters` | Travel time and distance text | Trip Planner |
 
 Each component has a `#Preview`, so you can see it in Xcode's canvas without running the app.
 
@@ -155,7 +155,6 @@ Created automatically by a database trigger when someone signs up, so the app ne
 |---|---|---|
 | `user_id` | uuid, primary key | The owner. |
 | `default_max_detour_minutes` | integer | 1–60, default 10. The database rejects anything outside that range. |
-| `show_gas_prices` | boolean | Default on. |
 | `avoid_tolls` | boolean | Default off. |
 | `updated_at` | timestamp | Set automatically on every change. |
 
@@ -187,6 +186,7 @@ The primary key is `(user_id, place_id)`, so a user can save a place only once. 
 
 - **Saved places instead of saved trips.** Our first schema saved whole trips (`trips`, `trip_waypoints`, `trip_stops`). We switched to saving places, the way Apple Maps does it: you keep a list of places you care about and plan a route from them when you need one. That's one table instead of three, and it works the way Apple Maps users already expect. The second migration (`…_saved_places.sql`) removes the trip tables.
 - **`save_place` database function.** Saving a place writes to two tables: `places` if it's new, then `saved_places`. Doing it in one function call means both happen or neither does. Saving something that's already saved does nothing, so a double tap is harmless. The function runs with the caller's permissions, so the privacy rules still apply.
+- **No gas prices.** The first schema had a "show gas prices" setting, but MapKit doesn't provide gas prices and we have no other source, so the second migration drops it.
 - **Validation in the database.** Ranges, allowed categories, and required fields are enforced by the database with `check` constraints, so bad data is rejected even if app code has a bug.
 - **Explicit access.** We turned off Supabase's "automatically expose new tables" setting. Each table is granted to signed-in users on purpose, and signed-out requests can't read anything.
 - **Known tradeoff: shared places.** Because any signed-in user can add a place, and the first copy of a place wins, someone could in theory add a place with a misleading name before anyone else saves it. Place data is public business info, so we accepted this for now. A later fix is to have a server function fetch place details from Apple instead of trusting the app.
@@ -258,7 +258,7 @@ We also opened the SQL tests' tables after they ran, to confirm they cleaned up 
 | **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
 | **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
 | **Saved Places** | Section in Search Home, pinned places first. Tap to open, swipe to remove. Saved places also get pins on the map. | Working |
-| **Settings** | Sheet from the profile button. Default max detour, show gas prices, avoid tolls. | Scaffolded |
+| **Settings** | Sheet from the profile button. Default max detour, avoid tolls. | Scaffolded |
 
 ### Navigation flow
 

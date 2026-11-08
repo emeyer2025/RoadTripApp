@@ -16,7 +16,6 @@ struct SettingsView: View {
             Section("Stops") {
                 Stepper("Default max detour: \(viewModel.settings.defaultMaxDetourMinutes) min",
                         value: $viewModel.settings.defaultMaxDetourMinutes, in: 1...60)
-                Toggle("Show gas prices", isOn: $viewModel.settings.showGasPrices)
             }
 
             Section {

@@ -1,7 +1,8 @@
--- Saved places instead of saved trips, like the Library in Apple Maps.
+-- Saved places instead of saved trips, like the Library in Apple Maps. Also drops gas prices.
 -- Run once, after the initial schema: SQL Editor → New query → paste → Run.
 --
 -- Removes  trips, trip_waypoints, trip_stops, and the save_trip and owns_trip functions
+--          user_settings.show_gas_prices (MapKit doesn't give us gas prices)
 -- Adds     saved_places   places a user saved; pinned ones are listed first
 --          save_place     adds a place if it's new and saves it for the user, in one call
 
@@ -14,6 +15,12 @@ drop table public.trip_waypoints;
 drop function public.save_trip(text, jsonb);
 drop function public.owns_trip(uuid);
 drop table public.trips;
+
+
+-- ─── Remove gas prices ──────────────────────────────────────────────────────
+
+-- MapKit has no gas prices and we have no other source, so the setting did nothing.
+alter table public.user_settings drop column show_gas_prices;
 
 
 -- ─── saved_places ───────────────────────────────────────────────────────────

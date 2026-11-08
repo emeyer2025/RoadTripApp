@@ -16,7 +16,7 @@ struct SettingsRepository {
     func load() async throws -> UserSettings {
         try await SupabaseService.ensureSignedIn()
         return try await client.from("user_settings")
-            .select("default_max_detour_minutes, show_gas_prices, avoid_tolls")
+            .select("default_max_detour_minutes, avoid_tolls")
             .single()
             .execute()
             .value

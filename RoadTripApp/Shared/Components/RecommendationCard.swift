@@ -27,13 +27,8 @@ struct RecommendationCard: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            HStack {
-                if let price = recommendation.gasPrice {
-                    StatusPill(Formatters.gasPrice(price), color: place.color)
-                }
-                if let open = recommendation.isOpenNow {
-                    StatusPill.openNow(open)
-                }
+            if let open = recommendation.isOpenNow {
+                StatusPill.openNow(open)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
