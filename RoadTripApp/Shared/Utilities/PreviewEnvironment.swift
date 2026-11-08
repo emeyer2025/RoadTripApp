@@ -13,12 +13,14 @@ extension View {
     func previewEnvironment(_ configure: (MapHomeViewModel) -> Void = { _ in }) -> some View {
         let locationManager = LocationManager()
         let tripSession = TripSession(locationManager: locationManager)
+        let settings = SettingsStore()
         let savedPlaces = SavedPlacesStore()
         let mapHome = MapHomeViewModel(tripSession: tripSession, locationManager: locationManager,
-                                       savedPlaces: savedPlaces)
+                                       settings: settings, savedPlaces: savedPlaces)
         configure(mapHome)
         return environment(locationManager)
             .environment(tripSession)
+            .environment(settings)
             .environment(savedPlaces)
             .environment(mapHome)
     }

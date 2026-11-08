@@ -16,12 +16,21 @@ struct SavedPlacesSection: View {
         let places = savedPlaces.pinnedFirst
         Section {
             if let message = savedPlaces.errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-            } else if places.isEmpty && !savedPlaces.isLoading {
-                Text("No saved places yet")
-                    .foregroundStyle(.secondary)
+                RetryRow(message: message) {
+                    Task { await savedPlaces.load() }
+                }
             }
+
+            if places.isEmpty {
+                if savedPlaces.isLoading {
+                    PlaceRowSkeleton()
+                    PlaceRowSkeleton()
+                } else if savedPlaces.errorMessage == nil {
+                    Text("No saved places yet")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             ForEach(places) { saved in
                 Button {
                     model.show(saved.place)
@@ -39,13 +48,10 @@ struct SavedPlacesSection: View {
         } header: {
             HStack {
                 Text("Saved Places")
-                if savedPlaces.isLoading {
-                    ProgressView()
+                if savedPlaces.isLoading && !places.isEmpty {
+                    ProgressView().controlSize(.mini)
                 }
             }
-        }
-        .task {
-            await savedPlaces.retryIfNeeded()
         }
     }
 }

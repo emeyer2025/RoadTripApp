@@ -60,6 +60,15 @@ final class SavedPlacesStore {
         }
     }
 
+    // Place Detail's Save / Remove from Saved button.
+    func toggle(_ place: Place) {
+        if contains(place.id) {
+            remove(place.id)
+        } else {
+            save(place)
+        }
+    }
+
     func setPinned(_ isPinned: Bool, for id: Place.ID) {
         guard let index = places.firstIndex(where: { $0.id == id }) else { return }
         places[index].isPinned = isPinned

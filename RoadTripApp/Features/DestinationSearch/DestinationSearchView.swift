@@ -22,17 +22,32 @@ struct DestinationSearchView: View {
 
     var body: some View {
         List {
+            if let message = viewModel.errorMessage {
+                if let failed = viewModel.failed {
+                    RetryRow(message: message) { choose(failed) }
+                } else {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+            } else if viewModel.suggestionsDidFail {
+                Label("Suggestions aren't available right now.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary)
+            }
+
             if viewModel.choices.isEmpty {
                 ForEach(viewModel.suggestions, id: \.self) { suggestion in
                     Button {
-                        Task {
-                            if let item = await viewModel.resolve(suggestion) {
-                                onSelect(item)
+                        choose(suggestion)
+                    } label: {
+                        HStack {
+                            PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
+                            Spacer()
+                            if viewModel.resolving == suggestion {
+                                ProgressView()
                             }
                         }
-                    } label: {
-                        PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
                     }
+                    .disabled(viewModel.resolving != nil)
                 }
             } else {
                 ForEach(viewModel.choices, id: \.self) { item in
@@ -49,6 +64,14 @@ struct DestinationSearchView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
+            }
+        }
+    }
+
+    private func choose(_ suggestion: MKLocalSearchCompletion) {
+        Task {
+            if let item = await viewModel.resolve(suggestion) {
+                onSelect(item)
             }
         }
     }

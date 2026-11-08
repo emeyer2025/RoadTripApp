@@ -13,12 +13,20 @@ struct Recommendation: Identifiable {
     var routeFit: RouteFit? = nil   // nil when searching near a point instead of along a route
     var reason: String? = nil       // why it was picked; nil until AI ranking writes one
     var isOpenNow: Bool? = nil    // as of this search
+    var isCheckingFit = false     // found, but its drive time is still loading
 
     var id: Place.ID { place.id }
 }
 
 // Hard coded recommendations
 extension Recommendation {
+    // Only its shape is seen, behind a redacted skeleton.
+    static let placeholder = Recommendation(
+        place: Place(name: "Placeholder gas station", category: .gas,
+                     coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0),
+                     address: "123 Placeholder Street, Town"),
+        routeFit: RouteFit(detourMinutes: 3, milesAhead: 1.8))
+
     static let samples: [Recommendation] = [
         Recommendation(
             place: Place(name: "Shell – East Franklin", category: .gas,

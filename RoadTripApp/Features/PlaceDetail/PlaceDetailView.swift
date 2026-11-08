@@ -5,38 +5,65 @@
 //  Created by Nikhil Budamagunta on 10/12/26.
 //
 
+import MapKit
 import SwiftUI
 
-// Full info for one stop, with actions to add it or get directions.
+// Full info for one place, with actions to save it, add it to the trip, or get directions.
 struct PlaceDetailView: View {
-    @State private var viewModel: PlaceDetailViewModel
+    let recommendation: Recommendation
+
+    @Environment(TripSession.self) private var tripSession
     @Environment(SavedPlacesStore.self) private var savedPlaces
 
-    init(recommendation: Recommendation) {
-        _viewModel = State(initialValue: PlaceDetailViewModel(recommendation: recommendation))
-    }
+    private var place: Place { recommendation.place }
 
     var body: some View {
         List {
-            RecommendationCard(recommendation: viewModel.recommendation)
+            RecommendationCard(recommendation: recommendation)
 
-            // TODO: hours, rating, phone number, photos
+            if place.phoneNumber != nil || place.website != nil {
+                Section {
+                    if let phone = place.phoneNumber, let url = phoneURL(phone) {
+                        Link(destination: url) {
+                            Label(phone, systemImage: "phone")
+                        }
+                    }
+                    if let website = place.website {
+                        Link(destination: website) {
+                            Label(website.host() ?? "Website", systemImage: "safari")
+                        }
+                    }
+                }
+            }
 
             Section {
-                let isSaved = viewModel.isSaved(in: savedPlaces)
+                let isSaved = savedPlaces.contains(place.id)
                 Button(isSaved ? "Remove from Saved" : "Save",
                        systemImage: isSaved ? "bookmark.fill" : "bookmark") {
-                    viewModel.toggleSaved(in: savedPlaces)
+                    savedPlaces.toggle(place)
                 }
-                Button(viewModel.isAddedToTrip ? "Remove from Trip" : "Add to Trip") {
-                    viewModel.toggleAddedToTrip()
+
+                Button(tripSession.hasStop(place) ? "Remove from Trip" : "Add to Trip") {
+                    tripSession.toggleStop(place)
                 }
+                .disabled(!tripSession.canStartTrip)
+
                 Button("Directions in Apple Maps") {
-                    viewModel.openInMaps()
+                    place.mapItem.openInMaps(launchOptions: [
+                        MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                    ])
+                }
+            } footer: {
+                if !tripSession.canStartTrip {
+                    Text("Plan a trip to add stops to it.")
                 }
             }
         }
-        .navigationTitle(viewModel.place.name)
+        .navigationTitle(place.name)
+    }
+
+    private func phoneURL(_ phone: String) -> URL? {
+        URL(string: "tel:" + phone.filter { $0.isNumber || $0 == "+" })
     }
 }
 

@@ -17,5 +17,5 @@ struct SearchIntent {
 
 enum SearchScope {
     case near(MKCoordinateRegion)            // usually the visible map
-    case alongRoute(maxDetourMinutes: Int)
+    case alongRoute(maxDetourMinutes: Int, avoidTolls: Bool)
 }

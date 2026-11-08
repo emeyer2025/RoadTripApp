@@ -13,6 +13,7 @@ struct RoadTripAppApp: App {
     // Shared app-wide through the environment.
     @State private var locationManager: LocationManager
     @State private var tripSession: TripSession
+    @State private var settings: SettingsStore
     @State private var savedPlaces: SavedPlacesStore
     @State private var mapHome: MapHomeViewModel
 
@@ -20,12 +21,15 @@ struct RoadTripAppApp: App {
     init() {
         let locationManager = LocationManager()
         let tripSession = TripSession(locationManager: locationManager)
+        let settings = SettingsStore()
         let savedPlaces = SavedPlacesStore()
         _locationManager = State(initialValue: locationManager)
         _tripSession = State(initialValue: tripSession)
+        _settings = State(initialValue: settings)
         _savedPlaces = State(initialValue: savedPlaces)
         _mapHome = State(initialValue: MapHomeViewModel(tripSession: tripSession,
                                                         locationManager: locationManager,
+                                                        settings: settings,
                                                         savedPlaces: savedPlaces))
     }
 
@@ -34,8 +38,15 @@ struct RoadTripAppApp: App {
             MapHomeView()
                 .environment(locationManager)
                 .environment(tripSession)
+                .environment(settings)
                 .environment(savedPlaces)
                 .environment(mapHome)
+                .task {
+                    await settings.load()
+                }
+                .onChange(of: settings.settings.avoidTolls, initial: true) { _, avoidTolls in
+                    tripSession.avoidTolls = avoidTolls
+                }
         }
     }
 }

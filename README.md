@@ -8,7 +8,7 @@ We use **Model–View–ViewModel (MVVM)**.
 
 | Layer | What it does | Example |
 |---|---|---|
-| **Model** | Plain data. No UI, no logic beyond simple helpers. | `Place`, `Recommendation`, `Trip`, `SearchIntent` |
+| **Model** | Plain data. No UI, no logic beyond simple helpers. | `Place`, `Recommendation`, `SavedPlace`, `SearchIntent` |
 | **View** | SwiftUI layout only. Reads state from its ViewModel and forwards user actions to it. | `MapHomeView` |
 | **ViewModel** | Holds a screen's state and logic. Calls services, transforms models into what the view shows. | `MapHomeViewModel` |
 | **Service** | Talks to the outside world (MapKit search, directions, location). Shared by any ViewModel. | `RouteService`, `PlaceSearchService` |
@@ -17,7 +17,7 @@ We use **Model–View–ViewModel (MVVM)**.
 
 - **It's how SwiftUI is designed.** SwiftUI views are lightweight and rebuild whenever state changes. That state has to live somewhere, and an `@Observable` ViewModel is the natural home for it. In MVC, the SwiftUI view ends up acting as both View and Controller, which gets messy.
 - **Testable.** ViewModels are plain Swift classes with no UI, so we can unit test logic (filtering stops, building search requests) without running the app.
-- **Easier to split across 4 people.** Every screen is its own View + ViewModel pair, so two people rarely edit the same file.
+- **Easier to split across 4 people.** Screens with their own logic are a View + ViewModel pair, so two people rarely edit the same file.
 
 ### Conventions
 
@@ -45,14 +45,16 @@ RoadTripApp/
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
-    │                          PlaceRow, StatusPill, .cardBackground()
+    │                          PlaceRow, StatusPill, .cardBackground(),
+    │                          loading placeholders, retry views
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
     │                          SavedPlace, SearchIntent, UserSettings, Waypoint
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
-    │                          SupabaseService, SavedPlacesRepository, SettingsRepository
+    │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
+    │                          SettingsStore
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
-                               previewEnvironment()
+                               UserFacingError, previewEnvironment()
 
 supabase/                      Backend (see "Backend: Supabase" below)
 ├── migrations/                The database schema, as SQL
@@ -127,6 +129,7 @@ Our data is relational, so a relational database fits it best. Supabase gives us
 
 - **Login:** the app signs in **anonymously** the first time it opens (`SupabaseService.ensureSignedIn()`). Every user gets a real account ID with no sign-up screen, so all the privacy rules work. The session is saved in the Keychain, so it's the same user next launch. Upgrading to Sign in with Apple later keeps the same ID.
 - **Reading and writing:** `SavedPlacesRepository` and `SettingsRepository` in `Shared/Services/` are the only files that talk to Supabase. ViewModels and `SavedPlacesStore` call them; views never do.
+- **API style: REST.** The app uses Supabase's auto-generated REST API through the official Swift SDK. We compared it with GraphQL and stayed with REST. GraphQL's biggest advantage is getting nested data in one request, and our REST query already gets a user's saved places, with each place's details, in one call. The SDK supports REST directly, while GraphQL would add another library or hand-written requests. Most of the app's data also comes from MapKit, so GraphQL would only affect saved places and settings.
 - **Key:** the app uses the project's *publishable* key, which is safe to ship in an app because Row Level Security protects the data. It still lives in the git-ignored `App/Secrets.swift`, not in the repo.
 
 ### Data model
@@ -238,14 +241,51 @@ It cleans up after itself, and if any check fails, nothing it created is kept.
 - **`profiles` and `user_settings`:** one row per test user, created by the sign-up trigger. User A's settings show `default_max_detour_minutes = 25` and `avoid_tolls = true`, and `updated_at` was set automatically.
 - **Authentication → Users:** the anonymous test users, matching the IDs the script printed.
 
-We also opened the SQL tests' tables after they ran, to confirm they cleaned up after themselves (no `test-place-…` rows were left).
-
 ### Setup for teammates
 
 1. Ask for an invite to the Supabase organization.
 2. Copy `supabase/Secrets.swift.example` to `RoadTripApp/App/Secrets.swift` and fill in the URL and publishable key (Project Settings → API Keys). Get the values from the group chat. **Never use the Secret / `service_role` key.**
 3. Open the project in Xcode. It downloads the `supabase-swift` package automatically.
 4. **Changing the schema?** Add a new file in `supabase/migrations/` (don't edit the old one), run it in the SQL Editor, and update `database_tests.sql`.
+
+## Real data, loading, and errors
+
+Every screen now shows real data and has a planned answer for "still loading" and "something went wrong."
+
+| Screen | Data comes from | While loading | If it fails |
+|---|---|---|---|
+| Search Results | MapKit | Skeleton cards, then stops appear as they're found | Friendly message + Try Again |
+| Tapping a suggestion | MapKit | Opens Search Results right away with skeletons | Friendly message + Try Again |
+| Search suggestions | MapKit | Updates as you type | "Suggestions aren't available" message |
+| Destination Search | MapKit | Spinner on the row you tapped | Retry row |
+| Trip Planner route | MapKit | "Calculating route…" | Message + Try Again (also on the map) |
+| Saved Places | Supabase | Skeleton rows on first load, small spinner on refresh | Retry row; tried again automatically when you come back to Search Home |
+| Save / Remove from Saved | Supabase | Changes on screen right away | Button flips back and the list reloads to match the database |
+| Settings | Supabase + copy on the phone | "Loading settings…" on first load | Offline copy, or a full-screen Try Again |
+| Place Detail | MapKit (address, phone, website) | Passed in from search, so nothing to load | Nothing to fail |
+
+Empty states are covered too: "No saved places yet" and "No results."
+
+### Long load times
+
+Searching along a route is our slowest feature. It makes several place searches, then a drive-time request for each candidate. We handle that wait in a few ways:
+
+- **Progressive results.** Stops appear as soon as they're found, marked "Checking detour…", and fill in as each drive time comes back. Stops that turn out to be too far off the route drop out. The user can tap a result before the whole search finishes.
+- **Skeletons instead of spinners.** Gray placeholders match the shape of the real card, so the layout doesn't jump. They respect the iPhone's Reduce Motion setting.
+- **Progress messages.** The screen says what it's doing: "Searching the next 60 miles…", then "Checking 10 stops for detour time…".
+- **Honest about slowness.** After 5 seconds the screen says it's taking longer than usual. After 30 seconds it stops waiting and offers Try Again. An answer that arrives after that is ignored.
+- **Works in dead zones.** Road trips lose signal. Settings keep a copy on the phone, so they appear instantly and still work offline. Settings changed offline sync the next time the app connects. Saved places don't have an offline copy yet.
+
+We also stopped treating lost signal as "no results." If every lookup fails, the app now shows an error instead of an empty list. Error messages are written in plain language in `UserFacingError.swift`.
+
+### Settings that now do something
+
+- **Default max detour** limits along-route search.
+- **Avoid tolls** changes planned routes and detour times.
+
+### Testing
+
+`RoadTripAppTests` covers the slow warning, the timeout, late and outdated results being ignored, partial results, friendly errors, stops, and the phone copy of settings. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 tests failed as expected.
 
 ## Views (brainstorm)
 
@@ -254,11 +294,11 @@ We also opened the SQL tests' tables after they ran, to confirm they cleaned up 
 | **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
 | **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved places, profile button for Settings. Typing shows suggestions. | Working |
 | **Search Results** | Results for a search or chip, as `RecommendationCard`s. With a route planned, searches along it (detour + miles ahead); otherwise searches the visible map. | Working |
-| **Place Detail** | Full info for a place, "Save", "Add to Trip", "Directions in Apple Maps". | Scaffolded |
+| **Place Detail** | Address, phone, website, "Save", "Add to Trip", "Directions in Apple Maps". | Working |
 | **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
 | **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
 | **Saved Places** | Section in Search Home, pinned places first. Tap to open, swipe to remove. Saved places also get pins on the map. | Working |
-| **Settings** | Sheet from the profile button. Default max detour, avoid tolls. | Scaffolded |
+| **Settings** | Sheet from the profile button. Default max detour, avoid tolls. | Working |
 
 ### Navigation flow
 

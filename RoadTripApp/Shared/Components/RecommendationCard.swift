@@ -22,7 +22,13 @@ struct RecommendationCard: View {
             } else if let address = place.address {
                 Text(address).font(.subheadline).foregroundStyle(.secondary)
             }
-            if let fit = recommendation.routeFit {
+            if recommendation.isCheckingFit {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking detour…")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            } else if let fit = recommendation.routeFit {
                 Text("\(fit.detourMinutes) min detour · \(fit.milesAhead, specifier: "%.1f") mi ahead")
                     .font(.caption).foregroundStyle(.secondary)
             }

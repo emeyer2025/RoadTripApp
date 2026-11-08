@@ -16,9 +16,13 @@ final class DestinationSearchViewModel {
         didSet {
             completer.update(query: query, in: region)
             choices = []
+            errorMessage = nil
         }
     }
-    var errorMessage: String?
+    private(set) var errorMessage: String?
+    // The suggestion being looked up, or the one that failed, so it can be retried.
+    private(set) var resolving: MKLocalSearchCompletion?
+    private(set) var failed: MKLocalSearchCompletion?
     // Places that matched one suggestion, e.g. every nearby "Chick-fil-A". The user picks one.
     private(set) var choices: [MKMapItem] = []
 
@@ -35,15 +39,28 @@ final class DestinationSearchViewModel {
         completer.suggestions
     }
 
+    var suggestionsDidFail: Bool {
+        completer.didFail
+    }
+
     // Turns a suggestion into a place. If several match, fills `choices` and returns nil.
     func resolve(_ suggestion: MKLocalSearchCompletion) async -> MKMapItem? {
+        guard resolving == nil else { return nil }
+        resolving = suggestion
+        failed = nil
+        errorMessage = nil
+        defer { resolving = nil }
         do {
             let items = try await placeSearch.search(for: suggestion)
             if items.count == 1 { return items[0] }
+            if items.isEmpty {
+                errorMessage = "Couldn't find that place."
+            }
             choices = items
             return nil
         } catch {
-            errorMessage = error.localizedDescription
+            failed = suggestion
+            errorMessage = error.userMessage
             return nil
         }
     }

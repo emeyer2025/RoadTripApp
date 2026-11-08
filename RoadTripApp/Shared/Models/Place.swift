@@ -16,9 +16,17 @@ struct Place: Identifiable {
     let category: PlaceCategory?   // nil for a plain address
     let coordinate: CLLocationCoordinate2D
     var address: String? = nil
+    var phoneNumber: String? = nil   // from MapKit; not stored in the database
+    var website: URL? = nil          // from MapKit; not stored in the database
 
     var icon: String { category?.icon ?? "mappin" }
     var color: Color { category?.color ?? .red }
+
+    var mapItem: MKMapItem {
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        item.name = name
+        return item
+    }
 }
 
 extension Place {
@@ -30,7 +38,9 @@ extension Place {
                   name: mapItem.name ?? "Unnamed place",
                   category: category ?? mapItem.pointOfInterestCategory.flatMap(PlaceCategory.init(poi:)),
                   coordinate: coordinate,
-                  address: mapItem.placemark.title)
+                  address: mapItem.placemark.title,
+                  phoneNumber: mapItem.phoneNumber,
+                  website: mapItem.url)
     }
 }
 
