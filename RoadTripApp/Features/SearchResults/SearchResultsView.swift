@@ -11,7 +11,6 @@ import SwiftUI
 // Long searches fill in as they go: status on top, stops as they're found, skeletons until the first one.
 struct SearchResultsView: View {
     @Environment(MapHomeViewModel.self) private var model
-    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         List {
@@ -25,9 +24,8 @@ struct SearchResultsView: View {
             }
 
             ForEach(model.search.results) { recommendation in
-                NavigationLink(value: MapHomeViewModel.Route.place(recommendation.id)) {
-                    RecommendationCard(recommendation: recommendation,
-                                       showsGasPrice: settings.settings.showGasPrices)
+                NavigationLink(value: MapHomeViewModel.Route.place(recommendation.place)) {
+                    RecommendationCard(recommendation: recommendation)
                 }
             }
         }

@@ -57,42 +57,9 @@ struct TripPlannerView: View {
                     mapHome.startTrip()
                 }
                 .disabled(!tripSession.canStartTrip)
-
-                Button {
-                    viewModel.beginSaving(tripSession)
-                } label: {
-                    HStack {
-                        Label(viewModel.isSaving ? "Saving…" : "Save Trip", systemImage: "bookmark")
-                        Spacer()
-                        if viewModel.isSaving {
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(!tripSession.canStartTrip || viewModel.isSaving)
-            } footer: {
-                if let message = viewModel.saveMessage {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(message)
-                            .foregroundStyle(viewModel.saveFailed ? .red : .secondary)
-                        if viewModel.saveFailed {
-                            Button("Try Again") {
-                                Task { await viewModel.saveTrip(from: tripSession) }
-                            }
-                        }
-                    }
-                }
             }
         }
         .navigationTitle("Plan a Trip")
-        .alert("Save Trip", isPresented: $viewModel.isShowingSaveTrip) {
-            TextField("Trip name", text: $viewModel.tripName)
-            Button("Save") {
-                Task { await viewModel.saveTrip(from: tripSession) }
-            }
-            .disabled(viewModel.tripName.trimmingCharacters(in: .whitespaces).isEmpty)
-            Button("Cancel", role: .cancel) {}
-        }
         .sheet(isPresented: $viewModel.isShowingDestinationSearch) {
             NavigationStack {
                 DestinationSearchView(region: mapHome.search.region) { item in

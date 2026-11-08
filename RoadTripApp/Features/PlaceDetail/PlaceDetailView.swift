@@ -8,19 +8,18 @@
 import MapKit
 import SwiftUI
 
-// Full info for one stop, with actions to add it or get directions.
+// Full info for one place, with actions to save it, add it to the trip, or get directions.
 struct PlaceDetailView: View {
     let recommendation: Recommendation
 
     @Environment(TripSession.self) private var tripSession
-    @Environment(SettingsStore.self) private var settings
+    @Environment(SavedPlacesStore.self) private var savedPlaces
 
     private var place: Place { recommendation.place }
 
     var body: some View {
         List {
-            RecommendationCard(recommendation: recommendation,
-                               showsGasPrice: settings.settings.showGasPrices)
+            RecommendationCard(recommendation: recommendation)
 
             if place.phoneNumber != nil || place.website != nil {
                 Section {
@@ -38,6 +37,12 @@ struct PlaceDetailView: View {
             }
 
             Section {
+                let isSaved = savedPlaces.contains(place.id)
+                Button(isSaved ? "Remove from Saved" : "Save",
+                       systemImage: isSaved ? "bookmark.fill" : "bookmark") {
+                    savedPlaces.toggle(place)
+                }
+
                 Button(tripSession.hasStop(place) ? "Remove from Trip" : "Add to Trip") {
                     tripSession.toggleStop(place)
                 }

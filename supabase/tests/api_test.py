@@ -8,9 +8,9 @@ Reads the project URL and publishable key from RoadTripApp/App/Secrets.swift
 (or the SUPABASE_URL and SUPABASE_KEY environment variables). Needs only Python 3.
 
 It signs in two anonymous test users, then checks that sign-up creates their rows,
-that trips save and load correctly, that each user can only see and change their own
-data, and that bad data is rejected. It deletes the trips it creates at the end.
-Set KEEP_DATA=1 to leave one demo trip in the database so you can look at it.
+that places save, load, and pin correctly, that each user can only see and change their
+own data, and that bad data is rejected. It removes the saved places it creates at the end.
+Set KEEP_DATA=1 to leave them in the database so you can look at them.
 """
 
 import json
@@ -92,43 +92,39 @@ check("sign-up creates default settings the user can read",
 status, rows = request("GET", "/rest/v1/profiles?select=*", token_a)
 check("sign-up creates a profile", status == 200 and len(rows) == 1 and rows[0]["id"] == user_a, f"{status} {rows}")
 
-# ── User A saves a trip ──
-places = [
-    {"id": "api-test-sheetz", "name": "API Test Sheetz", "category": "gas",
-     "latitude": 35.80, "longitude": -78.60, "address": "Raleigh, NC"},
-    {"id": "seed-wilmington", "name": "Wilmington", "category": None,
-     "latitude": 34.2257, "longitude": -77.9447, "address": "Wilmington, NC"},
-]
-status, trip_id = request("POST", "/rest/v1/rpc/save_trip", token_a,
-                          {"trip_name": "API test: Beach weekend", "places": places})
-check("user A can save a trip with save_trip", status == 200 and isinstance(trip_id, str), f"{status} {trip_id}")
+# ── User A saves places ──
+sheetz = {"id": "api-test-sheetz", "name": "API Test Sheetz", "category": "gas",
+          "latitude": 35.80, "longitude": -78.60, "address": "Raleigh, NC"}
+wilmington = {"id": "seed-wilmington", "name": "Wilmington", "category": None,
+              "latitude": 34.2257, "longitude": -77.9447, "address": "Wilmington, NC"}
+OK = (200, 204)   # Supabase answers a function that returns nothing with one or the other
 
-select = "id,name,trip_waypoints(position,places(id,name,category))"
-status, rows = request("GET", f"/rest/v1/trips?select={select}&id=eq.{trip_id}", token_a)
-order = [w["places"]["id"] for w in sorted(rows[0]["trip_waypoints"], key=lambda w: w["position"])] if rows else []
-check("user A can load the trip with its destinations in order",
-      status == 200 and order == ["api-test-sheetz", "seed-wilmington"], f"{status} {rows}")
 
-status, _ = request("POST", "/rest/v1/trip_stops", token_a,
-                    {"trip_id": trip_id, "place_id": "seed-starbucks-franklin"})
-check("user A can add a stop to their trip", status == 201, f"{status}")
+def save_place(token, place):
+    """Calls save_place the way the app does. Returns the HTTP status."""
+    status, _ = request("POST", "/rest/v1/rpc/save_place", token, {"place": place})
+    return status
 
-# The app's "Add to Trip": add the place if it's new (keeping any existing copy), then link it.
-new_stop = {"id": "api-test-coffee", "name": "API Test Coffee", "category": "coffee",
-            "latitude": 35.70, "longitude": -78.50, "address": "Garner, NC"}
-for attempt in ("adds", "ignores a repeat of"):
-    status, body = request("POST", "/rest/v1/places?on_conflict=id", token_a, [new_stop],
-                           prefer="resolution=ignore-duplicates")
-    check(f"saving a stop {attempt} a place", status == 201, f"{status} {body}")
 
-status, _ = request("POST", "/rest/v1/trip_stops", token_a,
-                    [{"trip_id": trip_id, "place_id": "api-test-coffee"}])
-check("user A can link the new stop to their trip", status == 201, f"{status}")
+statuses = [save_place(token_a, sheetz), save_place(token_a, wilmington)]
+check("user A can save two places with save_place", all(s in OK for s in statuses), f"{statuses}")
 
-status, rows = request("GET", f"/rest/v1/trips?select=trip_stops(places(id))&id=eq.{trip_id}", token_a)
-stop_ids = sorted(s["places"]["id"] for s in rows[0]["trip_stops"]) if rows else []
-check("stops load back with their trip",
-      status == 200 and stop_ids == ["api-test-coffee", "seed-starbucks-franklin"], f"{status} {rows}")
+status, rows = request("GET", "/rest/v1/saved_places?select=is_pinned,places(id,name)", token_a)
+ids = sorted(r["places"]["id"] for r in rows) if status == 200 else []
+check("user A can load their saved places with each place's details",
+      ids == ["api-test-sheetz", "seed-wilmington"], f"{status} {rows}")
+
+status = save_place(token_a, sheetz)
+_, rows = request("GET", "/rest/v1/saved_places?select=place_id", token_a)
+check("saving a place again doesn't add a second row", status in OK and len(rows) == 2, f"{status} {rows}")
+
+status, rows = request("PATCH", "/rest/v1/saved_places?place_id=eq.api-test-sheetz", token_a,
+                       {"is_pinned": True}, prefer="return=representation")
+check("user A can pin a saved place", status == 200 and len(rows) == 1 and rows[0]["is_pinned"], f"{status} {rows}")
+
+status, body = request("PATCH", "/rest/v1/saved_places?place_id=eq.api-test-sheetz", token_a,
+                       {"place_id": "seed-asheville"})
+check("a saved place can't be switched to a different place", status in (401, 403), f"{status} {body}")
 
 status, _ = request("PATCH", f"/rest/v1/user_settings?user_id=eq.{user_a}", token_a,
                     {"default_max_detour_minutes": 25, "avoid_tolls": True})
@@ -139,57 +135,56 @@ status, body = request("PATCH", f"/rest/v1/user_settings?user_id=eq.{user_a}", t
                        {"default_max_detour_minutes": 0})
 check("a max detour of 0 minutes is rejected", status == 400, f"{status} {body}")
 
-status, body = request("POST", "/rest/v1/places", token_a,
-                       {"id": "api-test-bad", "name": "Bad", "category": "pizza", "latitude": 35, "longitude": -79})
-check("an unknown category is rejected", status == 400, f"{status} {body}")
+status = save_place(token_a, {**sheetz, "id": "api-test-bad", "category": "pizza"})
+check("an unknown category is rejected", status == 400, f"{status}")
 
-status, body = request("POST", "/rest/v1/rpc/save_trip", token_a, {"trip_name": "Empty", "places": []})
-check("a trip with no destinations is rejected", status == 400, f"{status} {body}")
+status = save_place(token_a, {**sheetz, "id": "api-test-bad", "latitude": 95})
+check("a latitude of 95 is rejected", status == 400, f"{status}")
 
 # ── User B tries to get at user A's data ──
-status, rows = request("GET", f"/rest/v1/trips?select=*&id=eq.{trip_id}", token_b)
-check("user B cannot see user A's trip", status == 200 and rows == [], f"{status} {rows}")
+status, rows = request("GET", f"/rest/v1/saved_places?select=*&user_id=eq.{user_a}", token_b)
+check("user B cannot see user A's saved places", status == 200 and rows == [], f"{status} {rows}")
 
 status, rows = request("GET", f"/rest/v1/user_settings?select=*&user_id=eq.{user_a}", token_b)
 check("user B cannot see user A's settings", status == 200 and rows == [], f"{status} {rows}")
 
-status, rows = request("PATCH", f"/rest/v1/trips?id=eq.{trip_id}", token_b, {"name": "Hacked"},
+status, rows = request("PATCH", f"/rest/v1/saved_places?user_id=eq.{user_a}", token_b,
+                       {"is_pinned": False}, prefer="return=representation")
+check("user B cannot unpin user A's saved place", status == 200 and rows == [], f"{status} {rows}")
+
+status, rows = request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user_a}", token_b,
                        prefer="return=representation")
-check("user B cannot rename user A's trip", status == 200 and rows == [], f"{status} {rows}")
+check("user B cannot remove user A's saved places", status == 200 and rows == [], f"{status} {rows}")
 
-status, rows = request("DELETE", f"/rest/v1/trips?id=eq.{trip_id}", token_b, prefer="return=representation")
-check("user B cannot delete user A's trip", status == 200 and rows == [], f"{status} {rows}")
+status, body = request("POST", "/rest/v1/saved_places", token_b, {"user_id": user_a, "place_id": "seed-asheville"})
+check("user B cannot save a place for user A", status in (401, 403), f"{status} {body}")
 
-status, body = request("POST", "/rest/v1/trip_waypoints", token_b,
-                       {"trip_id": trip_id, "place_id": "seed-asheville", "position": 9})
-check("user B cannot add a destination to user A's trip", status in (401, 403), f"{status} {body}")
+status, rows = request("GET", "/rest/v1/saved_places?select=place_id,is_pinned", token_a)
+pinned = [r["place_id"] for r in rows if r["is_pinned"]] if status == 200 else None
+check("user A's saved places are unchanged after user B's attempts",
+      status == 200 and len(rows) == 2 and pinned == ["api-test-sheetz"], f"{status} {rows}")
 
-status, body = request("POST", "/rest/v1/trips", token_b, {"user_id": user_a, "name": "Fake"})
-check("user B cannot create a trip owned by user A", status in (401, 403), f"{status} {body}")
-
-status, rows = request("GET", f"/rest/v1/trips?select=name&id=eq.{trip_id}", token_a)
-check("user A's trip is unchanged after user B's attempts",
-      status == 200 and rows and rows[0]["name"] == "API test: Beach weekend", f"{status} {rows}")
-
-status, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-sheetz", token_b)
-check("user B can read shared places", status == 200 and len(rows) == 1, f"{status} {rows}")
+status = save_place(token_b, sheetz)
+_, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-sheetz", token_b)
+check("user B can save a place user A added, and it's stored once", status in OK and len(rows) == 1, f"{status} {rows}")
 
 # ── Signed out ──
-for table in ("trips", "places", "user_settings"):
+for table in ("saved_places", "places", "user_settings"):
     status, body = request("GET", f"/rest/v1/{table}?select=*")
     check(f"signed-out requests cannot read {table}", status in (401, 403), f"{status} {body}")
 
-status, body = request("POST", "/rest/v1/rpc/save_trip",
-                       body={"trip_name": "Signed out", "places": places})
-check("signed-out requests cannot save a trip", status in (401, 403), f"{status} {body}")
+status = save_place(None, sheetz)
+check("signed-out requests cannot save a place", status in (401, 403), f"{status}")
 
 # ── Clean up ──
 if os.environ.get("KEEP_DATA") == "1":
-    print(f"\nKEEP_DATA=1: left trip {trip_id} in the database for user {user_a}.")
+    print(f"\nKEEP_DATA=1: left the saved places in the database for users {user_a} and {user_b}.")
 else:
-    status, _ = request("DELETE", f"/rest/v1/trips?id=eq.{trip_id}", token_a)
-    status_w, rows = request("GET", f"/rest/v1/trip_waypoints?select=id&trip_id=eq.{trip_id}", token_a)
-    check("deleting the trip also deletes its destinations", status == 204 and rows == [], f"{status} {rows}")
+    status, _ = request("DELETE", "/rest/v1/saved_places?place_id=eq.api-test-sheetz", token_a)
+    _, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-sheetz", token_a)
+    check("removing a saved place keeps the place itself", status == 204 and len(rows) == 1, f"{status} {rows}")
+    request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user_a}", token_a)
+    request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user_b}", token_b)
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} checks passed.")

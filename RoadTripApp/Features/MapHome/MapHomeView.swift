@@ -13,6 +13,7 @@ struct MapHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @Environment(TripSession.self) private var tripSession
     @Environment(LocationManager.self) private var locationManager
+    @Environment(SavedPlacesStore.self) private var savedPlaces
     @State private var mapHeight: CGFloat = 0
 
     var body: some View {
@@ -37,6 +38,13 @@ struct MapHomeView: View {
             ForEach(model.search.results) { recommendation in
                 let place = recommendation.place
                 Marker(place.name, systemImage: place.icon, coordinate: place.coordinate)
+                    .tint(place.color)
+                    .tag(place.id)
+            }
+
+            ForEach(model.savedPlacesOnMap) { saved in
+                let place = saved.place
+                Marker(place.name, systemImage: saved.isPinned ? "pin.fill" : place.icon, coordinate: place.coordinate)
                     .tint(place.color)
                     .tag(place.id)
             }
@@ -74,6 +82,9 @@ struct MapHomeView: View {
         .onAppear {
             locationManager.requestPermission()
         }
+        .task {
+            await savedPlaces.load()
+        }
     }
 
     // Roughly how much of the map the sheet covers. At full height the map is hidden anyway.
@@ -90,14 +101,8 @@ struct MapHomeView: View {
                     switch route {
                     case .results:
                         SearchResultsView()
-                    case .place(let id):
-                        if let recommendation = model.recommendation(for: id) {
-                            PlaceDetailView(recommendation: recommendation)
-                        } else {
-                            // A stop picked mid-search can turn out to be too far off the route.
-                            ContentUnavailableView("Place Unavailable", systemImage: "mappin.slash",
-                                                   description: Text("Go back and pick another result."))
-                        }
+                    case .place(let place):
+                        PlaceDetailView(recommendation: model.recommendation(for: place))
                     case .tripPlanner:
                         TripPlannerView()
                     }

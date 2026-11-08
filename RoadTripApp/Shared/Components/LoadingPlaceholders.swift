@@ -42,7 +42,7 @@ struct RecommendationSkeleton: View {
 
 struct PlaceRowSkeleton: View {
     var body: some View {
-        PlaceRow(title: "Weekend at the beach", subtitle: "Chapel Hill → Wilmington", systemImage: "bookmark.fill")
+        PlaceRow(title: "Placeholder place", subtitle: "123 Placeholder Street, Town", systemImage: "mappin")
             .redacted(reason: .placeholder)
             .pulsing()
             .accessibilityLabel("Loading")

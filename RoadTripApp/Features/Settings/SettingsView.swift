@@ -23,7 +23,6 @@ struct SettingsView: View {
             Section("Stops") {
                 Stepper("Default max detour: \(store.settings.defaultMaxDetourMinutes) min",
                         value: $store.settings.defaultMaxDetourMinutes, in: 1...60)
-                Toggle("Show gas prices", isOn: $store.settings.showGasPrices)
             }
 
             Section("Route") {

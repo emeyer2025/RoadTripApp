@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-// A small colored tag, e.g. "Open", "Closed", or a gas price.
+// A small colored tag, e.g. "Open" or "Closed".
 struct StatusPill: View {
     let text: String
     let color: Color
@@ -37,6 +37,5 @@ extension StatusPill {
     HStack {
         StatusPill.openNow(true)
         StatusPill.openNow(false)
-        StatusPill(Formatters.gasPrice(2.94), color: .blue)
     }
 }

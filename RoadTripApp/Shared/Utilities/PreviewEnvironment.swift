@@ -14,11 +14,14 @@ extension View {
         let locationManager = LocationManager()
         let tripSession = TripSession(locationManager: locationManager)
         let settings = SettingsStore()
-        let mapHome = MapHomeViewModel(tripSession: tripSession, locationManager: locationManager, settings: settings)
+        let savedPlaces = SavedPlacesStore()
+        let mapHome = MapHomeViewModel(tripSession: tripSession, locationManager: locationManager,
+                                       settings: settings, savedPlaces: savedPlaces)
         configure(mapHome)
         return environment(locationManager)
             .environment(tripSession)
             .environment(settings)
+            .environment(savedPlaces)
             .environment(mapHome)
     }
 }

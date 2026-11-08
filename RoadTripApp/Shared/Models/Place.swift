@@ -43,3 +43,9 @@ extension Place {
                   website: mapItem.url)
     }
 }
+
+// Two places are the same when MapKit says so, even if a later search has a newer name or address.
+extension Place: Hashable {
+    static func == (lhs: Place, rhs: Place) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}

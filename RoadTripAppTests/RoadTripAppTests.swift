@@ -7,6 +7,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import RoadTripApp
 
@@ -99,38 +100,18 @@ struct SearchLoadingTests {
     }
 }
 
-struct TripTests {
-    @Test func summaryShowsFirstAndLastDestination() {
-        #expect(Trip(name: "A", destinations: []).summary == "No destinations")
-        #expect(Trip(name: "A", destinations: [place("Wilmington")]).summary == "Wilmington")
-        #expect(Trip(name: "A", destinations: [place("Raleigh"), place("Durham"), place("Wilmington")]).summary
-                == "Raleigh → Wilmington")
-    }
-}
-
 @MainActor
 struct TripSessionTests {
     private func session() -> TripSession {
         TripSession(locationManager: LocationManager())
     }
 
-    @Test func openingASavedTripRestoresItsDestinationsAndStops() {
+    @Test func clearingEveryDestinationClearsTheStops() {
         let session = session()
-        let id = UUID()
-        session.load(Trip(id: id, name: "Beach", destinations: [place("Raleigh"), place("Wilmington")],
-                          stops: [place("Sheetz")]))
-        #expect(session.waypoints.map(\.name) == ["Raleigh", "Wilmington"])
-        #expect(session.waypoints.map(\.place.id) == ["Raleigh", "Wilmington"])
-        #expect(session.hasStop(place("Sheetz")))
-        #expect(session.savedTrip?.id == id)
-    }
-
-    @Test func clearingEveryDestinationStartsANewTrip() {
-        let session = session()
-        session.load(Trip(name: "Beach", destinations: [place("Wilmington")], stops: [place("Sheetz")]))
+        session.add(MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 34.2, longitude: -77.9))))
+        session.toggleStop(place("Sheetz"))
         session.remove(at: IndexSet(integer: 0))
         #expect(session.stops.isEmpty)
-        #expect(session.savedTrip == nil)
     }
 
     @Test func togglingAStopAddsThenRemovesIt() {

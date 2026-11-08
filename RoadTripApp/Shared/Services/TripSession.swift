@@ -17,14 +17,11 @@ final class TripSession {
         didSet {
             if waypoints.isEmpty {
                 stops = []
-                savedTrip = nil
             }
             scheduleRouteUpdate()
         }
     }
     private(set) var stops: [Place] = []   // gas, coffee, or food added along the way
-    // The saved trip this came from, so saving again replaces it instead of making a copy.
-    private(set) var savedTrip: (id: Trip.ID, name: String)?
 
     var avoidTolls = false {
         didSet {
@@ -68,16 +65,6 @@ final class TripSession {
 
     func add(_ item: MKMapItem) {
         waypoints.append(Waypoint(mapItem: item))
-    }
-
-    func load(_ trip: Trip) {
-        waypoints = trip.destinations.map(Waypoint.init(place:))
-        stops = trip.stops
-        savedTrip = (trip.id, trip.name)
-    }
-
-    func markSaved(id: Trip.ID, name: String) {
-        savedTrip = (id, name)
     }
 
     func hasStop(_ place: Place) -> Bool {

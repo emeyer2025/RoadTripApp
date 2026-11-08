@@ -7,11 +7,11 @@
 
 import SwiftUI
 
-// The sheet's first screen: search bar, category chips, trip planning, and saved trips.
+// The sheet's first screen: search bar, category chips, trip planning, and saved places.
 // While you type, suggestions replace everything below the search bar.
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
-    @State private var savedTrips = SavedTripsViewModel()
+    @Environment(SavedPlacesStore.self) private var savedPlaces
     @State private var isShowingSettings = false
     @FocusState private var isSearchFocused: Bool
 
@@ -26,7 +26,7 @@ struct SearchHomeView: View {
                     }
                 }
 
-                SavedTripsSection(viewModel: savedTrips, onOpen: model.open)
+                SavedPlacesSection()
             } else {
                 if model.search.suggestionsDidFail {
                     Label("Suggestions aren't available right now. Press Search to try anyway.",
@@ -49,10 +49,10 @@ struct SearchHomeView: View {
             searchBar
         }
         .toolbar(.hidden, for: .navigationBar)
-        // Refreshes on launch and each time you come back here, e.g. after saving a trip.
+        // Each time you come back here, tries saved places again if the last load or save failed.
         .task(id: model.path.isEmpty) {
             if model.path.isEmpty {
-                await savedTrips.load()
+                await savedPlaces.retryIfNeeded()
             }
         }
         .onChange(of: isSearchFocused) { _, focused in

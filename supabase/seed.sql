@@ -1,6 +1,6 @@
 -- Sample places so the database has data before anyone uses the app.
 -- Run after the migration: SQL Editor → New query → paste → Run. Safe to run more than once.
--- Trips aren't seeded because they belong to a signed-in user; the test script creates those.
+-- Saved places aren't seeded because they belong to a signed-in user; the test scripts create those.
 
 insert into public.places (id, name, category, latitude, longitude, address) values
   ('seed-shell-east-franklin',  'Shell – East Franklin',   'gas',      35.9245, -79.0400, 'E Franklin St, Chapel Hill, NC'),
