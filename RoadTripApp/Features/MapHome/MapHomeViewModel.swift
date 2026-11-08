@@ -20,7 +20,7 @@ extension PresentationDetent {
 final class MapHomeViewModel {
     enum Route: Hashable {
         case results
-        case place(Place.ID)
+        case place(Place)          // the place itself, so the screen keeps working if it's unsaved
         case tripPlanner
     }
 
@@ -41,27 +41,46 @@ final class MapHomeViewModel {
     private var searchTask: Task<Void, Never>?
     private let tripSession: TripSession
     private let locationManager: LocationManager
+    private let savedPlaces: SavedPlacesStore
 
-    init(tripSession: TripSession, locationManager: LocationManager) {
+    init(tripSession: TripSession, locationManager: LocationManager, savedPlaces: SavedPlacesStore) {
         self.tripSession = tripSession
         self.locationManager = locationManager
+        self.savedPlaces = savedPlaces
     }
 
     // The highlighted pin is whichever place the sheet is showing.
     var mapSelection: Place.ID? {
         get {
-            if case .place(let id) = path.last { id } else { nil }
+            if case .place(let place) = path.last { place.id } else { nil }
         }
         set {
-            guard let newValue, newValue != mapSelection else { return }
-            if case .place = path.last { path.removeLast() }
-            path.append(.place(newValue))
+            guard let newValue, newValue != mapSelection, let place = place(for: newValue) else { return }
+            // Swap in place: removing first would empty the path for a moment and clear the search.
+            if case .place = path.last {
+                path[path.count - 1] = .place(place)
+            } else {
+                path.append(.place(place))
+            }
             if detent == .peek { detent = .medium }
         }
     }
 
-    func recommendation(for id: Place.ID) -> Recommendation? {
-        search.results.first { $0.id == id }
+    // Saved places get their own pins, except ones the search is already showing.
+    var savedPlacesOnMap: [SavedPlace] {
+        savedPlaces.places.filter { saved in !search.results.contains { $0.id == saved.id } }
+    }
+
+    // The search result when there is one, so the detail shows its detour; otherwise just the place.
+    func recommendation(for place: Place) -> Recommendation {
+        search.results.first { $0.id == place.id } ?? Recommendation(place: place)
+    }
+
+    // Opens a place that isn't a search result, like a saved place.
+    func show(_ place: Place) {
+        path = [.place(place)]
+        detent = .medium
+        frame([place])
     }
 
     func searchCategory(_ category: PlaceCategory) {
@@ -84,12 +103,12 @@ final class MapHomeViewModel {
             let found = await search.run(suggestion)
             guard !Task.isCancelled else { return }
             if found.count == 1, let place = found.first?.place {
-                path = [.place(place.id)]
+                path = [.place(place)]
             } else {
                 path = [.results]
             }
             detent = .medium
-            frame(found)
+            frame(found.map(\.place))
         }
     }
 
@@ -124,7 +143,7 @@ final class MapHomeViewModel {
         searchTask = Task {
             let found = await search.run(intent, titled: title, route: route, from: location)
             guard !Task.isCancelled else { return }
-            frame(found)
+            frame(found.map(\.place))
         }
     }
 
@@ -133,9 +152,15 @@ final class MapHomeViewModel {
         search.clear()
     }
 
-    private func frame(_ found: [Recommendation]) {
-        frame(found
-            .map { MKMapRect(origin: MKMapPoint($0.place.coordinate), size: MKMapSize(width: 1, height: 1)) }
+    // A search result's place, or a saved place: whatever a tapped pin can be.
+    private func place(for id: Place.ID) -> Place? {
+        search.results.first { $0.id == id }?.place
+            ?? savedPlaces.places.first { $0.id == id }?.place
+    }
+
+    private func frame(_ places: [Place]) {
+        frame(places
+            .map { MKMapRect(origin: MKMapPoint($0.coordinate), size: MKMapSize(width: 1, height: 1)) }
             .reduce(MKMapRect.null) { $0.union($1) })
     }
 

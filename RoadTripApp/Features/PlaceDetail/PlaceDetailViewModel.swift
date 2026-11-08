@@ -21,6 +21,18 @@ final class PlaceDetailViewModel {
         self.recommendation = recommendation
     }
 
+    func isSaved(in savedPlaces: SavedPlacesStore) -> Bool {
+        savedPlaces.contains(place.id)
+    }
+
+    func toggleSaved(in savedPlaces: SavedPlacesStore) {
+        if isSaved(in: savedPlaces) {
+            savedPlaces.remove(place.id)
+        } else {
+            savedPlaces.save(place)
+        }
+    }
+
     func toggleAddedToTrip() {
         isAddedToTrip.toggle()
     }

@@ -13,7 +13,7 @@ struct SearchResultsView: View {
 
     var body: some View {
         List(model.search.results) { recommendation in
-            NavigationLink(value: MapHomeViewModel.Route.place(recommendation.id)) {
+            NavigationLink(value: MapHomeViewModel.Route.place(recommendation.place)) {
                 RecommendationCard(recommendation: recommendation)
             }
         }

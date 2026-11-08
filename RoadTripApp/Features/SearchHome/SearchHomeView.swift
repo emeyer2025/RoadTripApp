@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-// The sheet's first screen: search bar, category chips, trip planning, and saved trips.
+// The sheet's first screen: search bar, category chips, trip planning, and saved places.
 // While you type, suggestions replace everything below the search bar.
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
@@ -25,7 +25,7 @@ struct SearchHomeView: View {
                     }
                 }
 
-                SavedTripsSection()
+                SavedPlacesSection()
             } else {
                 ForEach(model.search.suggestions, id: \.self) { suggestion in
                     Button {
