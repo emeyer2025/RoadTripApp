@@ -49,3 +49,35 @@ extension Place: Hashable {
     static func == (lhs: Place, rhs: Place) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
+
+// So a place can be kept on the phone (saved places, the current trip).
+// CLLocationCoordinate2D isn't Codable, so the coordinate is stored as two numbers.
+extension Place: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, category, latitude, longitude, address, phoneNumber, website
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: values.decode(String.self, forKey: .id),
+                      name: values.decode(String.self, forKey: .name),
+                      category: values.decodeIfPresent(PlaceCategory.self, forKey: .category),
+                      coordinate: CLLocationCoordinate2D(latitude: values.decode(Double.self, forKey: .latitude),
+                                                         longitude: values.decode(Double.self, forKey: .longitude)),
+                      address: values.decodeIfPresent(String.self, forKey: .address),
+                      phoneNumber: values.decodeIfPresent(String.self, forKey: .phoneNumber),
+                      website: values.decodeIfPresent(URL.self, forKey: .website))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encodeIfPresent(category, forKey: .category)
+        try values.encode(coordinate.latitude, forKey: .latitude)
+        try values.encode(coordinate.longitude, forKey: .longitude)
+        try values.encodeIfPresent(address, forKey: .address)
+        try values.encodeIfPresent(phoneNumber, forKey: .phoneNumber)
+        try values.encodeIfPresent(website, forKey: .website)
+    }
+}
