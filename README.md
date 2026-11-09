@@ -21,6 +21,40 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 **Built with:** SwiftUI and MapKit for the app, and Supabase (Postgres) for saved places and settings.
 
+## Status and next steps
+
+*Last updated: November 8, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+
+### Done
+
+| Week of | Deliverable |
+|---|---|
+| Oct 12 | Chose MVVM, set up feature folders, and planned every screen |
+| Oct 18 | Shared UI components, used across screens ([strategy](#implementation-strategy-shared-components)) |
+| Oct 23 | Map as the home screen with a bottom sheet, real MapKit search, and search along a route |
+| Oct 26 | Supabase backend: schema, Row Level Security, tests, and write-up ([backend](#backend-supabase)) |
+| Oct 30 | Switched from saving trips to saving places, like Apple Maps |
+| Nov 2 | Every screen on real data with loading, empty, and error states, plus long-load handling ([details](#real-data-loading-and-errors)) |
+| Nov 8 | Removed gas prices; everything merged into `main` |
+
+### Known limitations
+
+- **No gas prices, opening hours, or ratings.** MapKit doesn't provide them, and we have no other source.
+- **Trips aren't saved.** Only individual places are. A planned trip lasts until the app closes.
+- **Stops don't change the route.** "Add to Trip" puts a stop on the map and in the planner, but the route doesn't go through it yet.
+- **Saved places don't work offline.** Settings keep a copy on the phone; saved places don't yet.
+- **Anonymous login only.** Reinstalling the app on a new phone starts a new, empty account.
+
+### Next up
+
+- **Current assignment:** *none posted yet. Replace this line with the next deliverable when it's announced.*
+- Route through added stops
+- AI ranking that explains why each stop was recommended (`Recommendation.reason` is ready for it)
+- Offline copy of saved places
+- Sign in with Apple, keeping the same account
+- Onboarding and a location permission explainer
+- Trip summary before you leave
+
 ## Architecture: MVVM
 
 We use **Model–View–ViewModel (MVVM)**.
@@ -333,9 +367,8 @@ MapHome (map + bottom sheet that can't be dismissed)
 While the bottom sheet is up, other sheets have to be presented from views inside it, not from the map.
 
 ### Ideas for later
-- Stop list view (scrollable alternative to the map)
-- Trip summary/itinerary before you leave
-- Onboarding + location permission explainer
+
+See [Next up](#next-up) above.
 
 ## Suggested work split (4 people)
 
@@ -344,6 +377,6 @@ While the bottom sheet is up, other sheets have to be presented from views insid
 | 1 | TripPlanner + DestinationSearch |
 | 2 | MapHome (route drawing, real stops along the route) |
 | 3 | SearchHome + SearchResults + PlaceDetail |
-| 4 | SavedTrips (SwiftData persistence) + Settings |
+| 4 | SavedPlaces + Settings (Supabase) |
 
 Shared models and services are changed with a heads-up in the group chat, since everyone depends on them.
