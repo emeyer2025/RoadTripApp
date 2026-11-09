@@ -18,6 +18,13 @@ struct Waypoint: Identifiable {
         place = Place(mapItem: mapItem)
     }
 
+    // A destination brought back from the phone after the app closed. MapKit's own item
+    // can't be stored, so this one is rebuilt from the place's name and coordinate.
+    init(place: Place) {
+        self.place = place
+        mapItem = place.mapItem
+    }
+
     var name: String { place.name }
     var coordinate: CLLocationCoordinate2D { place.coordinate }
 }

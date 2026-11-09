@@ -36,21 +36,21 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Oct 30 | Switched from saving trips to saving places, like Apple Maps |
 | Nov 2 | Every screen on real data with loading, empty, and error states, plus long-load handling ([details](#real-data-loading-and-errors)) |
 | Nov 8 | Removed gas prices; everything merged into `main` |
+| Nov 9 | Persistence: saved places work offline, and the current trip survives the app closing ([details](#persistence-whats-stored-where)) |
 
 ### Known limitations
 
 - **No gas prices, opening hours, or ratings.** MapKit doesn't provide them, and we have no other source.
-- **Trips aren't saved.** Only individual places are. A planned trip lasts until the app closes.
+- **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Stops don't change the route.** "Add to Trip" puts a stop on the map and in the planner, but the route doesn't go through it yet.
-- **Saved places don't work offline.** Settings keep a copy on the phone; saved places don't yet.
+- **Offline changes sync at set moments.** A place saved with no signal syncs at the next launch, when you return to Search Home, when you tap Retry, or with your next change, not the instant signal returns.
 - **Anonymous login only.** Reinstalling the app on a new phone starts a new, empty account.
 
 ### Next up
 
-- **Current assignment:** *none posted yet. Replace this line with the next deliverable when it's announced.*
+- **Current assignment:** persistence layer and a write-up of why we built it this way ([details](#persistence-whats-stored-where))
 - Route through added stops
 - AI ranking that explains why each stop was recommended (`Recommendation.reason` is ready for it)
-- Offline copy of saved places
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
 - Trip summary before you leave
@@ -312,8 +312,8 @@ Every screen now shows real data and has a planned answer for "still loading" an
 | Search suggestions | MapKit | Updates as you type | "Suggestions aren't available" message |
 | Destination Search | MapKit | Spinner on the row you tapped | Retry row |
 | Trip Planner route | MapKit | "Calculating route…" | Message + Try Again (also on the map) |
-| Saved Places | Supabase | Skeleton rows on first load, small spinner on refresh | Retry row; tried again automatically when you come back to Search Home |
-| Save / Remove from Saved | Supabase | Changes on screen right away | Button flips back and the list reloads to match the database |
+| Saved Places | Supabase + copy on the phone | The phone's copy right away, small spinner on refresh | Offline copy with a Retry row; tried again automatically when you come back to Search Home |
+| Save / Remove from Saved | Supabase + copy on the phone | Changes on screen right away | Offline: kept on the phone and synced later. Refused by the database: undone, with a message |
 | Settings | Supabase + copy on the phone | "Loading settings…" on first load | Offline copy, or a full-screen Try Again |
 | Place Detail | MapKit (address, phone, website) | Passed in from search, so nothing to load | Nothing to fail |
 
@@ -327,7 +327,7 @@ Searching along a route is our slowest feature. It makes several place searches,
 - **Skeletons instead of spinners.** Gray placeholders match the shape of the real card, so the layout doesn't jump. They respect the iPhone's Reduce Motion setting.
 - **Progress messages.** The screen says what it's doing: "Searching the next 60 miles…", then "Checking 10 stops for detour time…".
 - **Honest about slowness.** After 5 seconds the screen says it's taking longer than usual. After 30 seconds it stops waiting and offers Try Again. An answer that arrives after that is ignored.
-- **Works in dead zones.** Road trips lose signal. Settings keep a copy on the phone, so they appear instantly and still work offline. Settings changed offline sync the next time the app connects. Saved places don't have an offline copy yet.
+- **Works in dead zones.** Road trips lose signal. Settings keep a copy on the phone, so they appear instantly and still work offline. Settings changed offline sync the next time the app connects. Saved places work the same way ([details](#persistence-whats-stored-where)).
 
 We also stopped treating lost signal as "no results." If every lookup fails, the app now shows an error instead of an empty list. Error messages are written in plain language in `UserFacingError.swift`.
 
@@ -339,6 +339,68 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 ### Testing
 
 `RoadTripAppTests` covers the slow warning, the timeout, late and outdated results being ignored, partial results, friendly errors, stops, and the phone copy of settings. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 tests failed as expected.
+
+## Persistence: what's stored where
+
+| Data | Where | Why there |
+|---|---|---|
+| Login session | Keychain (Supabase SDK) | It's a credential. The Keychain is encrypted, and the same anonymous user comes back next launch. |
+| Saved places | Supabase, plus a JSON file on the phone | Supabase keeps them if the app is reinstalled. The phone's copy shows instantly and works with no signal. |
+| Changes waiting to sync | Same JSON file | A place saved in a dead zone shouldn't be lost if the app closes before signal returns. |
+| Settings | Supabase, plus UserDefaults | A few small values, which is what UserDefaults is for. |
+| Current trip | JSON file on the phone only | Survives the app closing mid-drive. Offered back with a "Resume Trip" row instead of loading on its own, like Apple Maps, so an old trip never takes over the map. Never uploaded, since trips aren't saved to accounts. |
+| Search results, routes, phone numbers | Memory only | They go out of date quickly, and MapKit gets them again in about a second. |
+
+The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `SavedPlacesStore` and `TripSession` each use one.
+
+### Approach: offline-first screens, Supabase decides
+
+Road trips go through dead zones, so the screen never waits on the network. Saved places work like this:
+
+1. **Launch:** the phone's copy shows right away. Supabase's list replaces it when it arrives.
+2. **Change:** shows immediately, is written to the file in a list of waiting changes, then sent.
+3. **Sending:** one change at a time, in the order they were made. A change leaves the list only once Supabase accepts it.
+4. **No signal:** the change stays in the list and the app says so. It's retried at the next launch, when you return to Search Home, when you tap Retry, or with your next change.
+5. **Refresh:** Supabase's list replaces the phone's copy, with any still-waiting changes applied on top so they don't disappear.
+
+This is a hybrid. It's offline-first for what you see, because nothing waits on the network. It's server-authoritative for what's true, because Supabase's answer wins whenever the two disagree. A fully offline-first design treats the phone's database as the truth and needs merge logic. We don't need that while each account is one phone.
+
+### Current trip: offered, not restored
+
+We first planned to load the saved trip automatically at launch. That would bring back last weekend's beach trip when you just want coffee, and chip searches would look along that old route instead of near you. A time limit ("forget trips older than a day") would guess wrong on multi-day road trips. Apple Maps doesn't silently bring back old routes either, so we offer the trip and let the user decide: the sheet opens partway with **Resume Trip to …**, and ⓧ forgets it. Planning a new trip replaces the old one, since the phone keeps one current trip.
+
+### Why a JSON file
+
+- **Not SwiftData:** the phone's copy is a cache of Supabase, not a second database. The list is small, always loaded whole, and never queried. SwiftData would need `@Model` classes copying `Place` and `SavedPlace`, plus code to convert between them.
+- **Not UserDefaults:** it's for small preferences, and a growing list of places doesn't belong there. Settings stay in it.
+- **Application Support folder:** hidden from the user and backed up. Unlike Caches, iOS never clears it to free space, so unsent changes are safe there.
+- **Atomic writes:** each save writes a temporary file and swaps it in, so closing the app mid-write can't leave half a file.
+
+### Why sending a change twice is safe
+
+If the app closes after Supabase accepts a change but before the change leaves the list, it's sent again next launch. That's harmless: `save_place` skips places already saved, removing a missing row does nothing, and a pin is set to a value rather than flipped.
+
+### Conflicts
+
+Last write wins. With anonymous login each account is one phone, so two devices can't disagree. This needs another look when Sign in with Apple adds more than one device per account.
+
+### Tradeoffs we accepted
+
+- **Sync happens at set moments, not the instant signal returns.** Apple Maps syncs through iCloud, and iOS retries the moment signal returns, even with the app closed. We chose Supabase for Row Level Security and real tables, so we retry at set moments instead (listed above). Nothing is lost; it's only late. Apple's `NWPathMonitor` could close the gap later.
+- **Deleting the app loses unsent changes.** Anything still waiting to sync is gone.
+- **Refused changes are dropped.** If the database turns a change down because it broke a schema rule, resending would fail the same way, so the app undoes it and says so. Anything else, like no signal or the server being down, is kept and retried.
+- **Resumed destinations lose MapKit's ID.** Only the name and coordinate come back, which is all routing needs.
+
+### Testing
+
+Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folder per test:
+
+- Saved places show after a relaunch, before the network answers.
+- A place saved offline syncs after a relaunch.
+- Offline changes reach the server in the order they were made.
+- A change the database refuses is dropped, not retried.
+- An old trip is offered, not loaded, and Resume brings back its destinations and stops.
+- A dismissed trip, a cleared trip, or one replaced by a new trip isn't offered again.
 
 ## Views (brainstorm)
 

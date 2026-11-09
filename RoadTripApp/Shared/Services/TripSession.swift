@@ -19,9 +19,17 @@ final class TripSession {
                 stops = []
             }
             scheduleRouteUpdate()
+            save()
         }
     }
-    private(set) var stops: [Place] = []   // gas, coffee, or food added along the way
+    private(set) var stops: [Place] = [] {   // gas, coffee, or food added along the way
+        didSet { save() }
+    }
+
+    // The trip from before the app closed. Offered, not loaded, so an old trip
+    // never takes over the map on its own. Like Apple Maps.
+    private var resumableTrip: StoredTrip?
+    private let file: LocalFile<StoredTrip>
 
     var avoidTolls = false {
         didSet {
@@ -41,11 +49,32 @@ final class TripSession {
     private var routeTask: Task<Void, Never>?
     private var isWaitingForOrigin = false
 
-    init(locationManager: LocationManager) {
+    init(locationManager: LocationManager, directory: URL = .applicationSupportDirectory) {
         self.locationManager = locationManager
+        file = LocalFile(name: "current-trip", directory: directory)
         locationManager.onLocationUpdate = { [weak self] _ in
             self?.locationDidUpdate()
         }
+        if let trip = file.read(), !trip.waypoints.isEmpty {
+            resumableTrip = trip
+        }
+    }
+
+    // The old trip's destinations in order, for the Resume Trip row. Empty when there's nothing to offer.
+    var resumableDestinations: [String] {
+        resumableTrip?.waypoints.map(\.name) ?? []
+    }
+
+    // Setting `waypoints` routes it again.
+    func resumeTrip() {
+        guard let trip = resumableTrip else { return }
+        waypoints = trip.waypoints.map(Waypoint.init(place:))
+        stops = trip.stops
+    }
+
+    // Writing the current (empty) trip over the file means the old one isn't offered next launch.
+    func dismissResumableTrip() {
+        save()
     }
 
     var canStartTrip: Bool { !waypoints.isEmpty }
@@ -145,4 +174,16 @@ final class TripSession {
             routeErrorMessage = error.userMessage
         }
     }
+
+    // Kept on the phone so the trip survives the app closing. Never sent to Supabase.
+    private func save() {
+        file.write(StoredTrip(waypoints: waypoints.map(\.place), stops: stops))
+        resumableTrip = nil   // the file now holds this trip, so the old one is gone
+    }
+}
+
+// What's kept on the phone: just the places, in order. Routes are calculated again.
+private struct StoredTrip: Codable {
+    var waypoints: [Place]
+    var stops: [Place]
 }

@@ -100,15 +100,26 @@ struct SearchLoadingTests {
     }
 }
 
+// A folder of its own for each test, so tests running at the same time never share files.
+private func emptyFolder() -> URL {
+    FileManager.default.temporaryDirectory.appending(path: "test-\(UUID().uuidString)")
+}
+
+private func wilmington() -> MKMapItem {
+    let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 34.2, longitude: -77.9)))
+    item.name = "Wilmington"
+    return item
+}
+
 @MainActor
 struct TripSessionTests {
-    private func session() -> TripSession {
-        TripSession(locationManager: LocationManager())
+    private func session(in folder: URL = emptyFolder()) -> TripSession {
+        TripSession(locationManager: LocationManager(), directory: folder)
     }
 
     @Test func clearingEveryDestinationClearsTheStops() {
         let session = session()
-        session.add(MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 34.2, longitude: -77.9))))
+        session.add(wilmington())
         session.toggleStop(place("Sheetz"))
         session.remove(at: IndexSet(integer: 0))
         #expect(session.stops.isEmpty)
@@ -120,6 +131,154 @@ struct TripSessionTests {
         #expect(session.hasStop(place("Sheetz")))
         session.toggleStop(place("Sheetz"))
         #expect(!session.hasStop(place("Sheetz")))
+    }
+
+    @Test func oldTripIsOfferedNotLoaded() {
+        let folder = emptyFolder()
+        let first = session(in: folder)
+        first.add(wilmington())
+        first.toggleStop(place("Sheetz"))
+
+        let relaunched = session(in: folder)
+        #expect(relaunched.waypoints.isEmpty)
+        #expect(relaunched.resumableDestinations == ["Wilmington"])
+
+        relaunched.resumeTrip()
+        #expect(relaunched.waypoints.map(\.name) == ["Wilmington"])
+        #expect(relaunched.hasStop(place("Sheetz")))
+        #expect(relaunched.resumableDestinations.isEmpty)
+    }
+
+    @Test func dismissedTripIsNotOfferedAgain() {
+        let folder = emptyFolder()
+        session(in: folder).add(wilmington())
+        session(in: folder).dismissResumableTrip()
+        #expect(session(in: folder).resumableDestinations.isEmpty)
+    }
+
+    @Test func newTripReplacesTheOldOne() {
+        let folder = emptyFolder()
+        session(in: folder).add(wilmington())
+
+        let relaunched = session(in: folder)
+        relaunched.add(MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.8, longitude: -78.6))))
+        #expect(relaunched.resumableDestinations.isEmpty)
+        #expect(session(in: folder).resumableDestinations.count == 1)
+        #expect(session(in: folder).resumableDestinations != ["Wilmington"])
+    }
+
+    @Test func clearedTripIsNotOffered() {
+        let folder = emptyFolder()
+        let first = session(in: folder)
+        first.add(wilmington())
+        first.remove(at: IndexSet(integer: 0))
+        #expect(session(in: folder).resumableDestinations.isEmpty)
+    }
+}
+
+// Stands in for Supabase so these tests run without a network.
+@MainActor
+private final class FakeSavedPlacesBackend: SavedPlacesBackend {
+    var saved: [SavedPlace] = []
+    var offline = false                    // every call fails like a lost signal
+    var refused: Set<Place.ID> = []        // changes to these places are turned down by the "database"
+    private(set) var received: [String] = []
+
+    private func check(_ id: Place.ID? = nil) throws {
+        if offline { throw URLError(.notConnectedToInternet) }
+        if let id, refused.contains(id) { throw RefusedByDatabase() }
+    }
+
+    func fetch() async throws -> [SavedPlace] {
+        try check()
+        return saved
+    }
+
+    func save(_ place: Place) async throws {
+        try check(place.id)
+        received.append("save \(place.id)")
+        if !saved.contains(where: { $0.id == place.id }) {
+            saved.append(SavedPlace(place: place))
+        }
+    }
+
+    func remove(id: Place.ID) async throws {
+        try check(id)
+        received.append("remove \(id)")
+        saved.removeAll { $0.id == id }
+    }
+
+    func setPinned(_ isPinned: Bool, id: Place.ID) async throws {
+        try check(id)
+        received.append("pin \(id)")
+        if let index = saved.firstIndex(where: { $0.id == id }) {
+            saved[index].isPinned = isPinned
+        }
+    }
+}
+
+@MainActor
+struct SavedPlacesStoreTests {
+    @Test func savedPlacesShowBeforeTheNetworkAnswers() async {
+        let folder = emptyFolder()
+        let server = FakeSavedPlacesBackend()
+        server.saved = [SavedPlace(place: place("Sheetz"))]
+        await SavedPlacesStore(repository: server, directory: folder).load()
+
+        server.offline = true
+        let relaunched = SavedPlacesStore(repository: server, directory: folder)
+        #expect(relaunched.contains("Sheetz"))
+        await relaunched.load()
+        #expect(relaunched.contains("Sheetz"))
+        #expect(relaunched.errorMessage != nil)
+    }
+
+    @Test func placeSavedOfflineSyncsAfterARelaunch() async {
+        let folder = emptyFolder()
+        let server = FakeSavedPlacesBackend()
+        server.offline = true
+        let store = SavedPlacesStore(repository: server, directory: folder)
+        store.save(place("Sheetz"))
+        await store.load()
+        #expect(store.contains("Sheetz"))
+        #expect(server.saved.isEmpty)
+
+        server.offline = false
+        let relaunched = SavedPlacesStore(repository: server, directory: folder)
+        await relaunched.load()
+        #expect(server.saved.map(\.id) == ["Sheetz"])
+        #expect(relaunched.errorMessage == nil)
+    }
+
+    @Test func offlineChangesReachTheServerInOrder() async {
+        let server = FakeSavedPlacesBackend()
+        server.offline = true
+        let store = SavedPlacesStore(repository: server, directory: emptyFolder())
+        store.save(place("Sheetz"))
+        store.setPinned(true, for: "Sheetz")
+        store.remove("Sheetz")
+        store.save(place("Wawa"))
+        await store.load()
+
+        server.offline = false
+        await store.load()
+        #expect(server.received == ["save Sheetz", "pin Sheetz", "remove Sheetz", "save Wawa"])
+        #expect(store.places.map(\.id) == ["Wawa"])
+    }
+
+    @Test func refusedChangeIsDroppedNotRetried() async {
+        let folder = emptyFolder()
+        let server = FakeSavedPlacesBackend()
+        server.refused = ["Sheetz"]
+        let store = SavedPlacesStore(repository: server, directory: folder)
+        store.save(place("Sheetz"))
+        await store.load()
+        #expect(!store.contains("Sheetz"))
+        #expect(store.errorMessage == "Couldn't save Sheetz.")
+
+        server.refused = []
+        await SavedPlacesStore(repository: server, directory: folder).load()
+        #expect(server.saved.isEmpty)
     }
 }
 

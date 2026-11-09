@@ -12,6 +12,7 @@ import SwiftUI
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @Environment(SavedPlacesStore.self) private var savedPlaces
+    @Environment(TripSession.self) private var tripSession
     @State private var isShowingSettings = false
     @FocusState private var isSearchFocused: Bool
 
@@ -19,6 +20,7 @@ struct SearchHomeView: View {
         List {
             if model.search.query.isEmpty {
                 chips
+                resumeTrip
 
                 Section {
                     Button("Plan a Trip", systemImage: "car.fill") {
@@ -88,6 +90,35 @@ struct SearchHomeView: View {
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+        }
+    }
+
+    // The trip from before the app closed, offered instead of loaded, like Apple Maps.
+    @ViewBuilder
+    private var resumeTrip: some View {
+        let destinations = tripSession.resumableDestinations
+        if let destination = destinations.last {
+            Section {
+                HStack {
+                    Button {
+                        tripSession.resumeTrip()
+                        model.path.append(.tripPlanner)
+                    } label: {
+                        PlaceRow(title: "Resume Trip to \(destination)",
+                                 subtitle: destinations.count > 1
+                                    ? "Via " + destinations.dropLast().joined(separator: ", ")
+                                    : "From My Location",
+                                 systemImage: "car.fill")
+                    }
+                    Spacer()
+                    Button("Dismiss", systemImage: "xmark.circle.fill") {
+                        tripSession.dismissResumableTrip()
+                    }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)   // two buttons in one row, each tapped on its own
+            }
         }
     }
 

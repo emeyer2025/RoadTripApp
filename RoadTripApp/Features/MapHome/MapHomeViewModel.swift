@@ -48,6 +48,8 @@ final class MapHomeViewModel {
         self.locationManager = locationManager
         self.settings = settings
         self.savedPlaces = savedPlaces
+        // A trip to resume should be seen, so the sheet starts partway up instead of at the search bar.
+        if !tripSession.resumableDestinations.isEmpty { detent = .medium }
     }
 
     // The highlighted pin is whichever place the sheet is showing.

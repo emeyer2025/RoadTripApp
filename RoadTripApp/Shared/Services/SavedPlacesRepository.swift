@@ -27,22 +27,46 @@ struct SavedPlacesRepository {
     // Adds the place to `places` if it's new and saves it, in one database call.
     func save(_ place: Place) async throws {
         try await SupabaseService.ensureSignedIn()
-        try await client.rpc("save_place", params: ["place": PlaceRecord(place)]).execute()
+        try await write(client.rpc("save_place", params: ["place": PlaceRecord(place)]))
     }
 
     func remove(id: Place.ID) async throws {
         try await SupabaseService.ensureSignedIn()
-        try await client.from("saved_places").delete().eq("place_id", value: id).execute()
+        try await write(client.from("saved_places").delete().eq("place_id", value: id))
     }
 
     func setPinned(_ isPinned: Bool, id: Place.ID) async throws {
         try await SupabaseService.ensureSignedIn()
-        try await client.from("saved_places")
+        try await write(client.from("saved_places")
             .update(["is_pinned": isPinned])
-            .eq("place_id", value: id)
-            .execute()
+            .eq("place_id", value: id))
+    }
+
+    // A PostgrestError means the database answered no. Any other error means the request didn't get through.
+    private func write(_ request: PostgrestBuilder) async throws {
+        do {
+            try await request.execute()
+        } catch is PostgrestError {
+            throw RefusedByDatabase()
+        }
     }
 }
+
+// Everything SavedPlacesStore needs from the server. SavedPlacesRepository is the real one;
+// tests use a fake so they run without a network.
+@MainActor
+protocol SavedPlacesBackend {
+    func fetch() async throws -> [SavedPlace]
+    func save(_ place: Place) async throws
+    func remove(id: Place.ID) async throws
+    func setPinned(_ isPinned: Bool, id: Place.ID) async throws
+}
+
+extension SavedPlacesRepository: SavedPlacesBackend {}
+
+// The database turned a change down because it broke one of the schema's rules.
+// Unlike a lost connection, sending it again would fail the same way.
+struct RefusedByDatabase: Error {}
 
 // MARK: - Database records
 
