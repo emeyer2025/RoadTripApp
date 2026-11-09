@@ -2,6 +2,25 @@
 
 An iOS app (SwiftUI + MapKit) for finding food, gas, and other stops along the way to your destination. Built by App Team Carolina.
 
+## Overview
+
+**Who it's for:** anyone on a road trip who wants to find a good place to stop without getting pulled far off their route.
+
+**The idea:** most map apps search around where you are now. RoadTripApp searches **along the road ahead** and tells you how far out of your way each stop is. It works like Apple Maps: a full-screen map with a bottom sheet for searching.
+
+**What you can do:**
+
+- **Search** with category chips (Gas, Coffee, Fast Food) or by typing anything, with suggestions as you type. Results show as cards and as pins on the map.
+- **Search along your route.** With a trip planned, results come from the next ~60 miles of road and only include stops within your max detour. Each one shows its detour time and how many miles ahead it is, sorted by what's coming up first.
+- **Plan a trip** from your current location with multiple destinations you can reorder or remove. The route is drawn on the map with drive time for each leg and the total.
+- **Open a place** to see its address, phone, and website, save it, add it to your trip as a stop, or get directions in Apple Maps.
+- **Save places** to a list, like the Library in Apple Maps. Pin favorites to the top, and saved places show as pins on the map.
+- **Set preferences** for the default max detour and avoiding tolls. Both change search results and routes.
+
+There's no sign-up screen. The app signs in anonymously in the background, so each person's saved places and settings stay private.
+
+**Built with:** SwiftUI and MapKit for the app, and Supabase (Postgres) for saved places and settings.
+
 ## Architecture: MVVM
 
 We use **Model–View–ViewModel (MVVM)**.
