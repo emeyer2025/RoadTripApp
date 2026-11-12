@@ -8,6 +8,8 @@
 import SwiftUI
 import UIKit
 
+// The whole trip as one list: the first row is the start, the last is the final destination,
+// and the rows in between are stops. No headers; the order says which is which.
 struct TripPlannerView: View {
     @State private var viewModel = TripPlannerViewModel()
     @Environment(MapHomeViewModel.self) private var mapHome
@@ -16,34 +18,20 @@ struct TripPlannerView: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        @Bindable var viewModel = viewModel
         Form {
-            Section("From") {
-                Label("Current Location", systemImage: "location.fill")
-            }
-
             Section {
-                ForEach(Array(tripSession.items.enumerated().dropFirst()), id: \.element.id) { index, item in
-                    LabeledContent {
-                        if let time = viewModel.legTimeText(to: index, in: tripSession) {
-                            Text(time)
-                        }
-                    } label: {
-                        PlaceRow(title: item.name, systemImage: "mappin.circle.fill")
-                    }
+                ForEach(Array(tripSession.items.enumerated()), id: \.element.id) { index, item in
+                    row(for: item, at: index)
+                        // Two items is the minimum once there's a destination, so neither offers Delete.
+                        .deleteDisabled(tripSession.items.count <= 2)
                 }
-                // Phase 1 keeps the old layout: these rows are items 1...n, so shift the offsets by one.
-                .onMove { source, destination in
-                    tripSession.move(from: IndexSet(source.map { $0 + 1 }), to: destination + 1)
-                }
-                .onDelete { offsets in
-                    tripSession.remove(at: IndexSet(offsets.map { $0 + 1 }))
-                }
+                .onMove(perform: tripSession.move)
+                .onDelete(perform: tripSession.remove)
 
                 Button("Add Destination", systemImage: "plus") {
-                    viewModel.isShowingDestinationSearch = true
+                    viewModel.picker = .destination
                 }
-            } header: {
-                Text("Destinations")
             } footer: {
                 routeSummary
             }
@@ -53,14 +41,57 @@ struct TripPlannerView: View {
                     mapHome.startTrip()
                 }
                 .disabled(!tripSession.canStartTrip)
+            } footer: {
+                if let hint = viewModel.startTripHint(for: tripSession) {
+                    Text(hint)
+                }
+            }
+
+            if tripSession.hasTrip {
+                Section {
+                    Button("Clear Trip", role: .destructive, action: tripSession.clear)
+                }
             }
         }
         .navigationTitle("Plan a Trip")
-        .sheet(isPresented: $viewModel.isShowingDestinationSearch) {
+        .sheet(item: $viewModel.picker) { picker in
             NavigationStack {
-                DestinationSearchView(region: mapHome.search.region) { item in
-                    viewModel.addDestination(item, to: tripSession)
-                }
+                placePicker(picker)
+            }
+        }
+    }
+
+    // Tapping the first row changes the starting point. A tap gesture instead of a Button
+    // keeps it looking like the rows below it.
+    private func row(for item: TripItem, at index: Int) -> some View {
+        LabeledContent {
+            if let time = viewModel.legTimeText(to: index, in: tripSession) {
+                Text(time)
+            }
+        } label: {
+            PlaceRow(title: item.name, systemImage: viewModel.icon(for: item, at: index))
+        }
+        .contentShape(.rect)
+        .onTapGesture {
+            if index == 0 { viewModel.picker = .start }
+        }
+        .accessibilityAddTraits(index == 0 ? .isButton : [])
+        .accessibilityHint(index == 0 ? "Changes the starting point" : "")
+    }
+
+    @ViewBuilder
+    private func placePicker(_ picker: TripPlannerViewModel.PlacePicker) -> some View {
+        switch picker {
+        case .start:
+            DestinationSearchView(region: mapHome.search.region, title: "Starting Point",
+                                  onChooseCurrentLocation: {
+                                      viewModel.chooseStart(.currentLocation, in: tripSession)
+                                  }) { place in
+                viewModel.chooseStart(.place(place), in: tripSession)
+            }
+        case .destination:
+            DestinationSearchView(region: mapHome.search.region) { place in
+                viewModel.addDestination(place, to: tripSession)
             }
         }
     }

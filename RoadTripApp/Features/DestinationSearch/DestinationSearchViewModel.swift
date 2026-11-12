@@ -24,7 +24,7 @@ final class DestinationSearchViewModel {
     private(set) var resolving: MKLocalSearchCompletion?
     private(set) var failed: MKLocalSearchCompletion?
     // Places that matched one suggestion, e.g. every nearby "Chick-fil-A". The user picks one.
-    private(set) var choices: [MKMapItem] = []
+    private(set) var choices: [Place] = []
 
     private let region: MKCoordinateRegion?
     private let completer = SearchCompleter()
@@ -44,19 +44,19 @@ final class DestinationSearchViewModel {
     }
 
     // Turns a suggestion into a place. If several match, fills `choices` and returns nil.
-    func resolve(_ suggestion: MKLocalSearchCompletion) async -> MKMapItem? {
+    func resolve(_ suggestion: MKLocalSearchCompletion) async -> Place? {
         guard resolving == nil else { return nil }
         resolving = suggestion
         failed = nil
         errorMessage = nil
         defer { resolving = nil }
         do {
-            let items = try await placeSearch.search(for: suggestion)
-            if items.count == 1 { return items[0] }
-            if items.isEmpty {
+            let places = try await placeSearch.search(for: suggestion).map { Place(mapItem: $0) }
+            if places.count == 1 { return places[0] }
+            if places.isEmpty {
                 errorMessage = "Couldn't find that place."
             }
-            choices = items
+            choices = places
             return nil
         } catch {
             failed = suggestion

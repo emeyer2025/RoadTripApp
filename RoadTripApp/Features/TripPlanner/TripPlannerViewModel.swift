@@ -6,14 +6,21 @@
 //
 
 import Foundation
-import MapKit
 import Observation
 
 // Screen state and decisions for the planner. Trip data lives in TripSession.
 @MainActor
 @Observable
 final class TripPlannerViewModel {
-    var isShowingDestinationSearch = false
+    // Which place picker is open: the starting point (first row) or a new destination.
+    enum PlacePicker: Identifiable {
+        case start
+        case destination
+
+        var id: Self { self }
+    }
+
+    var picker: PlacePicker?
 
     enum RouteStatus {
         case hidden
@@ -43,8 +50,26 @@ final class TripPlannerViewModel {
         trip.legTravelTime(to: index).map(Formatters.travelTime)
     }
 
-    func addDestination(_ item: MKMapItem, to trip: TripSession) {
-        trip.add(Place(mapItem: item))
-        isShowingDestinationSearch = false
+    // The first row is the start: an arrow for Current Location, a hollow circle for a place.
+    // Every row after it is a pin.
+    func icon(for item: TripItem, at index: Int) -> String {
+        guard index == 0 else { return "mappin.circle.fill" }
+        return item.isCurrentLocation ? "location.fill" : "circle"
+    }
+
+    // Shown under Start Trip when the route can be seen but not driven yet.
+    func startTripHint(for trip: TripSession) -> String? {
+        guard trip.hasTrip, !trip.startsAtCurrentLocation else { return nil }
+        return "Set the starting point to Current Location to start this trip."
+    }
+
+    func addDestination(_ place: Place, to trip: TripSession) {
+        trip.add(place)
+        picker = nil
+    }
+
+    func chooseStart(_ start: TripItem.Kind, in trip: TripSession) {
+        trip.setStart(start)
+        picker = nil
     }
 }

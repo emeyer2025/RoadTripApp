@@ -445,6 +445,28 @@ struct TripPlannerViewModelTests {
         let status = TripPlannerViewModel().routeStatus(for: session, hasLocation: false, isLocationDenied: true)
         guard case .locationDenied = status else { Issue.record("expected locationDenied, got \(status)"); return }
     }
+
+    @Test func firstRowIconShowsWhatKindOfStartItIs() {
+        let viewModel = TripPlannerViewModel()
+        #expect(viewModel.icon(for: TripItem(.currentLocation), at: 0) == "location.fill")
+        #expect(viewModel.icon(for: TripItem(.place(home)), at: 0) == "circle")
+        #expect(viewModel.icon(for: TripItem(.place(home)), at: 1) == "mappin.circle.fill")
+        #expect(viewModel.icon(for: TripItem(.currentLocation), at: 2) == "mappin.circle.fill")
+    }
+
+    @Test func startTripHintOnlyForAChosenStart() {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(),
+                                  routeLeg: { _, _, _ in MKRoute() })
+        let viewModel = TripPlannerViewModel()
+        session.add(wilmington)
+        #expect(viewModel.startTripHint(for: session) == nil)
+
+        viewModel.picker = .start
+        viewModel.chooseStart(.place(home), in: session)
+        #expect(viewModel.picker == nil)
+        #expect(session.items.first?.name == "Home")
+        #expect(viewModel.startTripHint(for: session) != nil)
+    }
 }
 
 // Stands in for Supabase so these tests run without a network.
