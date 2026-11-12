@@ -138,7 +138,8 @@ struct RecommendationService {
                         let detourMinutes = Int((seconds * 2 / 60).rounded(.up))
                         guard detourMinutes <= maxDetourMinutes else { return (candidate.place.id, .success(nil)) }
                         let fit = RouteFit(detourMinutes: detourMinutes,
-                                           milesAhead: (candidate.spot.distanceAlong - start) / 1_609.344)
+                                           milesAhead: (candidate.spot.distanceAlong - start) / 1_609.344,
+                                           distanceAlongRoute: candidate.spot.distanceAlong)
                         return (candidate.place.id, .success(Recommendation(place: candidate.place, routeFit: fit)))
                     } catch {
                         return (candidate.place.id, .failure(error))

@@ -23,9 +23,7 @@ struct SearchHomeView: View {
                 resumeTrip
 
                 Section {
-                    Button("Plan a Trip", systemImage: "car.fill") {
-                        model.path.append(.tripPlanner)
-                    }
+                    Button("Plan a Trip", systemImage: "car.fill", action: model.openPlanner)
                 }
 
                 SavedPlacesSection()
@@ -58,7 +56,7 @@ struct SearchHomeView: View {
             }
         }
         .onChange(of: isSearchFocused) { _, focused in
-            if focused { model.detent = .large }
+            if focused { model.searchFieldFocused() }
         }
         .sheet(isPresented: $isShowingSettings) {
             NavigationStack {
@@ -100,10 +98,7 @@ struct SearchHomeView: View {
         if let start = items.first, let destination = items.last, items.count >= 2 {
             Section {
                 HStack {
-                    Button {
-                        tripSession.resumeTrip()
-                        model.path.append(.tripPlanner)
-                    } label: {
+                    Button(action: model.resumeTrip) {
                         PlaceRow(title: "Resume Trip to \(destination.name)",
                                  subtitle: resumeSubtitle(from: start, via: items.dropFirst().dropLast().map(\.name)),
                                  systemImage: "car.fill")

@@ -600,3 +600,50 @@ struct SettingsStoreTests {
         #expect(store.settings == cached)
     }
 }
+
+@MainActor
+struct MapHomeTripTests {
+    private func mapHome(_ session: TripSession) -> MapHomeViewModel {
+        let suite = "test-\(UUID().uuidString)"
+        return MapHomeViewModel(tripSession: session, locationManager: LocationManager(),
+                                settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
+                                savedPlaces: SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder()))
+    }
+
+    private func session() -> TripSession {
+        TripSession(locationManager: LocationManager(), directory: emptyFolder(), routeLeg: { _, _, _ in MKRoute() })
+    }
+
+    @Test func directionsReplacesTheTripAndOpensThePlanner() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        let model = mapHome(session)
+        model.search.preview(Recommendation.samples, titled: "Gas")
+        model.path = [.results, .place(wilmington)]
+
+        model.planTrip(to: wilmington)
+        #expect(session.items.map(\.name) == ["Current Location", "Wilmington"])
+        #expect(model.path == [.tripPlanner])
+        #expect(model.detent == .medium)
+        #expect(model.search.results.isEmpty)
+    }
+
+    @Test func addToTripWithoutARouteGoesBeforeTheFinalDestination() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        let model = mapHome(session)
+
+        model.addToTrip(Recommendation(place: sheetz))
+        #expect(session.items.map(\.name) == ["Current Location", "Raleigh", "Sheetz", "Wilmington"])
+        #expect(model.path == [.tripPlanner])
+    }
+
+    @Test func planButtonRaisesThePeekingSheet() {
+        let model = mapHome(session())
+        model.openPlanner()
+        #expect(model.path == [.tripPlanner])
+        #expect(model.detent == .medium)
+    }
+}
