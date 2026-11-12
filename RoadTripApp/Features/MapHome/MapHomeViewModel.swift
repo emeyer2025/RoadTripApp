@@ -144,7 +144,9 @@ final class MapHomeViewModel {
     private func showResults(_ intent: SearchIntent, titled title: String) {
         repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title) }
         let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
-        let location = locationManager.currentLocation
+        // From where you are when the trip starts here. A trip from somewhere else is searched
+        // from its own start, since you aren't on it yet.
+        let location = tripSession.startsAtCurrentLocation ? locationManager.currentLocation : nil
 
         searchTask?.cancel()
         path = [.results]

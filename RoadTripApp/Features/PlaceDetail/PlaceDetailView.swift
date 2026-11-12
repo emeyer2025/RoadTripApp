@@ -43,19 +43,15 @@ struct PlaceDetailView: View {
                     savedPlaces.toggle(place)
                 }
 
+                // With no trip yet, this makes the place the destination.
                 Button("Add to Trip") {
                     tripSession.insertStop(place)
                 }
-                .disabled(!tripSession.hasTrip)
 
                 Button("Directions in Apple Maps") {
                     place.mapItem.openInMaps(launchOptions: [
                         MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
                     ])
-                }
-            } footer: {
-                if !tripSession.hasTrip {
-                    Text("Plan a trip to add stops to it.")
                 }
             }
         }

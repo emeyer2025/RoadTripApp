@@ -96,18 +96,16 @@ struct SearchHomeView: View {
     // The trip from before the app closed, offered instead of loaded, like Apple Maps.
     @ViewBuilder
     private var resumeTrip: some View {
-        let destinations = tripSession.resumableItems.dropFirst().map(\.name)
-        if let destination = destinations.last {
+        let items = tripSession.resumableItems
+        if let start = items.first, let destination = items.last, items.count >= 2 {
             Section {
                 HStack {
                     Button {
                         tripSession.resumeTrip()
                         model.path.append(.tripPlanner)
                     } label: {
-                        PlaceRow(title: "Resume Trip to \(destination)",
-                                 subtitle: destinations.count > 1
-                                    ? "Via " + destinations.dropLast().joined(separator: ", ")
-                                    : "From My Location",
+                        PlaceRow(title: "Resume Trip to \(destination.name)",
+                                 subtitle: resumeSubtitle(from: start, via: items.dropFirst().dropLast().map(\.name)),
                                  systemImage: "car.fill")
                     }
                     Spacer()
@@ -120,6 +118,15 @@ struct SearchHomeView: View {
                 .buttonStyle(.borderless)   // two buttons in one row, each tapped on its own
             }
         }
+    }
+
+    // "Via Raleigh, Sheetz" from where you are; "From Home via Raleigh" from somewhere else.
+    private func resumeSubtitle(from start: TripItem, via stops: [String]) -> String {
+        let via = stops.joined(separator: ", ")
+        if start.isCurrentLocation {
+            return stops.isEmpty ? "From My Location" : "Via " + via
+        }
+        return stops.isEmpty ? "From \(start.name)" : "From \(start.name) via \(via)"
     }
 
     private var searchBar: some View {
