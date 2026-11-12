@@ -164,7 +164,9 @@ final class MapHomeViewModel {
     func startTrip() {
         path = []
         detent = .peek
-        cameraPosition = .automatic
+        // Just the route. `.automatic` fits every pin on the map, and a saved place
+        // in another state zooms out so far the route can't be seen.
+        frameRoute(tripSession.legs)
     }
 
     func frameRoute(_ legs: [MKRoute]) {
