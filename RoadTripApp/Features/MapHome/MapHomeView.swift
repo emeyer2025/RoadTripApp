@@ -26,13 +26,10 @@ struct MapHomeView: View {
                     .stroke(.blue, lineWidth: 5)
             }
 
-            ForEach(tripSession.waypoints) { waypoint in
-                Marker(item: waypoint.mapItem)
-            }
-
-            ForEach(tripSession.stops) { stop in
-                Marker(stop.name, systemImage: stop.icon, coordinate: stop.coordinate)
-                    .tint(stop.color)
+            ForEach(tripSession.items) { item in
+                if let place = item.place {
+                    Marker(item: place.mapItem)
+                }
             }
 
             ForEach(model.search.results) { recommendation in

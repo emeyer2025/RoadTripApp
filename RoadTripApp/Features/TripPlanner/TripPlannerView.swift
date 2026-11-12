@@ -22,17 +22,22 @@ struct TripPlannerView: View {
             }
 
             Section {
-                ForEach(tripSession.waypoints) { waypoint in
+                ForEach(Array(tripSession.items.enumerated().dropFirst()), id: \.element.id) { index, item in
                     LabeledContent {
-                        if let time = viewModel.legTimeText(to: waypoint, in: tripSession) {
+                        if let time = viewModel.legTimeText(to: index, in: tripSession) {
                             Text(time)
                         }
                     } label: {
-                        PlaceRow(title: waypoint.name, systemImage: "mappin.circle.fill")
+                        PlaceRow(title: item.name, systemImage: "mappin.circle.fill")
                     }
                 }
-                .onMove(perform: tripSession.move)
-                .onDelete(perform: tripSession.remove)
+                // Phase 1 keeps the old layout: these rows are items 1...n, so shift the offsets by one.
+                .onMove { source, destination in
+                    tripSession.move(from: IndexSet(source.map { $0 + 1 }), to: destination + 1)
+                }
+                .onDelete { offsets in
+                    tripSession.remove(at: IndexSet(offsets.map { $0 + 1 }))
+                }
 
                 Button("Add Destination", systemImage: "plus") {
                     viewModel.isShowingDestinationSearch = true
@@ -41,15 +46,6 @@ struct TripPlannerView: View {
                 Text("Destinations")
             } footer: {
                 routeSummary
-            }
-
-            if !tripSession.stops.isEmpty {
-                Section("Stops") {
-                    ForEach(tripSession.stops) { stop in
-                        PlaceRow(title: stop.name, subtitle: stop.address, systemImage: stop.icon)
-                    }
-                    .onDelete(perform: tripSession.removeStops)
-                }
             }
 
             Section {

@@ -43,10 +43,10 @@ struct PlaceDetailView: View {
                     savedPlaces.toggle(place)
                 }
 
-                Button(tripSession.hasStop(place) ? "Remove from Trip" : "Add to Trip") {
-                    tripSession.toggleStop(place)
+                Button("Add to Trip") {
+                    tripSession.insertStop(place)
                 }
-                .disabled(!tripSession.canStartTrip)
+                .disabled(!tripSession.hasTrip)
 
                 Button("Directions in Apple Maps") {
                     place.mapItem.openInMaps(launchOptions: [
@@ -54,7 +54,7 @@ struct PlaceDetailView: View {
                     ])
                 }
             } footer: {
-                if !tripSession.canStartTrip {
+                if !tripSession.hasTrip {
                     Text("Plan a trip to add stops to it.")
                 }
             }

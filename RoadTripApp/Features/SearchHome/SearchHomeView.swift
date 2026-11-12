@@ -96,7 +96,7 @@ struct SearchHomeView: View {
     // The trip from before the app closed, offered instead of loaded, like Apple Maps.
     @ViewBuilder
     private var resumeTrip: some View {
-        let destinations = tripSession.resumableDestinations
+        let destinations = tripSession.resumableItems.dropFirst().map(\.name)
         if let destination = destinations.last {
             Section {
                 HStack {
