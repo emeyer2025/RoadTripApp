@@ -12,8 +12,8 @@ An iOS app (SwiftUI + MapKit) for finding food, gas, and other stops along the w
 
 - **Search** with category chips (Gas, Coffee, Fast Food) or by typing anything, with suggestions as you type. Results show as cards and as pins on the map.
 - **Search along your route.** With a trip planned, results come from the next ~60 miles of road and only include stops within your max detour. Each one shows its detour time and how many miles ahead it is, sorted by what's coming up first.
-- **Plan a trip** from your current location with multiple destinations you can reorder or remove. The route is drawn on the map with drive time for each leg and the total.
-- **Open a place** to see its address, phone, and website, save it, add it to your trip as a stop, or get directions in Apple Maps.
+- **Plan a trip** as one list: a starting point (your location or any place), stops, and a final destination. Reorder or remove any of them. The route goes through every stop and is drawn on the map with drive time for each leg and the total. A plain A-to-B trip is just two rows.
+- **Open a place** to see its address, phone, and website, save it, get **Directions** (starts a trip to it), or **Add to Trip** as a stop. A stop found along the route goes into the leg it sits on. "Directions in Apple Maps" is still there too.
 - **Save places** to a list, like the Library in Apple Maps. Pin favorites to the top, and saved places show as pins on the map.
 - **Set preferences** for the default max detour and avoiding tolls. Both change search results and routes.
 
@@ -23,7 +23,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 8, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 12, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -37,19 +37,23 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 2 | Every screen on real data with loading, empty, and error states, plus long-load handling ([details](#real-data-loading-and-errors)) |
 | Nov 8 | Removed gas prices; everything merged into `main` |
 | Nov 9 | Persistence: saved places work offline, and the current trip survives the app closing ([details](#persistence-whats-stored-where)) |
+| Nov 12 | Trip planning like Apple Maps: one ordered list (start, stops, final destination), routing through every stop, a starting point other than your location, and Directions / Add to Trip from any place |
 
 ### Known limitations
 
 - **No gas prices, opening hours, or ratings.** MapKit doesn't provide them, and we have no other source.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
-- **Stops don't change the route.** "Add to Trip" puts a stop on the map and in the planner, but the route doesn't go through it yet.
+- **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
+- **Search along a trip covers ~60 miles.** From your location when the trip starts there, or from the trip's start otherwise. Searching a whole long route at once would go over MapKit's rate limit.
+- **Moving doesn't reroute.** A trip from Current Location is routed from where you were when it was calculated. It routes again only when the trip changes.
 - **Offline changes sync at set moments.** A place saved with no signal syncs at the next launch, when you return to Search Home, when you tap Retry, or with your next change, not the instant signal returns.
 - **Anonymous login only.** Reinstalling the app on a new phone starts a new, empty account.
 
 ### Next up
 
 - **Current assignment:** persistence layer and a write-up of why we built it this way ([details](#persistence-whats-stored-where))
-- Route through added stops
+- Start Trip hands the route to Apple Maps for turn-by-turn
+- Drive time on the place screen's Directions button
 - AI ranking that explains why each stop was recommended (`Recommendation.reason` is ready for it)
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
@@ -92,7 +96,7 @@ RoadTripApp/
 │   ├── SearchHome/            Sheet's first screen: search bar, chips, saved places
 │   ├── SearchResults/         List of results for a search or chip
 │   ├── PlaceDetail/           Info for one place, save, add to trip, directions
-│   ├── TripPlanner/           Add, reorder, and remove destinations
+│   ├── TripPlanner/           The trip as one list: start, stops, final destination
 │   ├── DestinationSearch/     Search-as-you-type for a destination
 │   ├── SavedPlaces/           Saved places section in the sheet
 │   └── Settings/              App-wide preferences
@@ -101,7 +105,7 @@ RoadTripApp/
     │                          PlaceRow, StatusPill, .cardBackground(),
     │                          loading placeholders, retry views
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
-    │                          SavedPlace, SearchIntent, UserSettings, Waypoint
+    │                          SavedPlace, SearchIntent, UserSettings, TripItem
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
@@ -348,7 +352,7 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 | Saved places | Supabase, plus a JSON file on the phone | Supabase keeps them if the app is reinstalled. The phone's copy shows instantly and works with no signal. |
 | Changes waiting to sync | Same JSON file | A place saved in a dead zone shouldn't be lost if the app closes before signal returns. |
 | Settings | Supabase, plus UserDefaults | A few small values, which is what UserDefaults is for. |
-| Current trip | JSON file on the phone only | Survives the app closing mid-drive. Offered back with a "Resume Trip" row instead of loading on its own, like Apple Maps, so an old trip never takes over the map. Never uploaded, since trips aren't saved to accounts. |
+| Current trip | JSON file on the phone only | The ordered items, start included, each with its own ID. Survives the app closing mid-drive. Offered back with a "Resume Trip" row instead of loading on its own, like Apple Maps, so an old trip never takes over the map. Never uploaded, since trips aren't saved to accounts. |
 | Search results, routes, phone numbers | Memory only | They go out of date quickly, and MapKit gets them again in about a second. |
 
 The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `SavedPlacesStore` and `TripSession` each use one.
@@ -390,6 +394,7 @@ Last write wins. With anonymous login each account is one phone, so two devices 
 - **Deleting the app loses unsent changes.** Anything still waiting to sync is gone.
 - **Refused changes are dropped.** If the database turns a change down because it broke a schema rule, resending would fail the same way, so the app undoes it and says so. Anything else, like no signal or the server being down, is kept and retried.
 - **Resumed destinations lose MapKit's ID.** Only the name and coordinate come back, which is all routing needs.
+- **Old trip files are converted, not thrown away.** Trips saved before Nov 12 (`{ waypoints, stops }`) load as Current Location, then the destinations, with the old stops before the final destination.
 
 ### Testing
 
@@ -399,7 +404,8 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 - A place saved offline syncs after a relaunch.
 - Offline changes reach the server in the order they were made.
 - A change the database refuses is dropped, not retried.
-- An old trip is offered, not loaded, and Resume brings back its destinations and stops.
+- An old trip is offered, not loaded, and Resume brings back its items in order with the same IDs.
+- A trip saved in the old `{ waypoints, stops }` format still resumes.
 - A dismissed trip, a cleared trip, or one replaced by a new trip isn't offered again.
 
 ## Views (brainstorm)
@@ -409,9 +415,9 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 | **Map Home** | Root screen, like Apple Maps. Full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open its detail in the sheet. | Working |
 | **Search Home** | The sheet's first screen: search bar, category chips, "Plan a Trip", saved places, profile button for Settings. Typing shows suggestions. | Working |
 | **Search Results** | Results for a search or chip, as `RecommendationCard`s. With a route planned, searches along it (detour + miles ahead); otherwise searches the visible map. | Working |
-| **Place Detail** | Address, phone, website, "Save", "Add to Trip", "Directions in Apple Maps". | Working |
-| **Trip Planner** | Pushed inside the sheet. Starts from current location; add, reorder, and delete destinations. Shows per-leg and total drive time. | Working |
-| **Destination Search** | Sheet with autocomplete search for a destination using `SearchCompleter`. If a suggestion matches several places, you pick one. | Working |
+| **Place Detail** | Address, phone, website. "Directions" (big button with no trip) or "Add to Trip" (big button with a trip), "Save", "Directions in Apple Maps". Both trip buttons open the Trip Planner. | Working |
+| **Trip Planner** | Pushed inside the sheet. One list: the first row is the start (tap to change it), the last is the final destination. Reorder anything; delete down to two rows. Per-leg and total drive time. Start Trip needs Current Location as the start. | Working |
+| **Destination Search** | Sheet with autocomplete search that returns a `Place`. Used for new destinations and, with "Current Location" offered first, for the starting point. If a suggestion matches several places, you pick one. | Working |
 | **Saved Places** | Section in Search Home, pinned places first. Tap to open, swipe to remove. Saved places also get pins on the map. | Working |
 | **Settings** | Sheet from the profile button. Default max detour, avoid tolls. | Working |
 
@@ -424,7 +430,10 @@ MapHome (map + bottom sheet that can't be dismissed)
         ├─(push)─→ SearchResults ─(push)─→ PlaceDetail
         ├─(push)─→ PlaceDetail             (tap a pin on the map)
         └─(push)─→ TripPlanner ──(sheet)──→ DestinationSearch
+PlaceDetail ─(Directions / Add to Trip)─→ TripPlanner   (replaces the stack, so Back goes home)
 ```
+
+Every change to the sheet's `path` and `detent` goes through `MapHomeViewModel`, so there's one place to look.
 
 While the bottom sheet is up, other sheets have to be presented from views inside it, not from the map.
 

@@ -49,7 +49,7 @@ final class MapHomeViewModel {
         self.settings = settings
         self.savedPlaces = savedPlaces
         // A trip to resume should be seen, so the sheet starts partway up instead of at the search bar.
-        if !tripSession.resumableDestinations.isEmpty { detent = .medium }
+        if !tripSession.resumableItems.isEmpty { detent = .medium }
     }
 
     // The highlighted pin is whichever place the sheet is showing.
@@ -119,11 +119,54 @@ final class MapHomeViewModel {
         repeatLastSearch?()
     }
 
+    // MARK: - Trip planning. Every change to `path` and `detent` for the planner happens here.
+
+    // The "Plan a Trip" button: the planner, at least partway up so the list shows.
+    func openPlanner() {
+        path.append(.tripPlanner)
+        if detent == .peek { detent = .medium }
+    }
+
+    // The Resume Trip row.
+    func resumeTrip() {
+        tripSession.resumeTrip()
+        openPlanner()
+    }
+
+    // Typing needs the full sheet so suggestions aren't hidden behind the keyboard.
+    func searchFieldFocused() {
+        detent = .large
+    }
+
+    // Directions on a place: a new trip from Current Location to it, like Apple Maps.
+    func planTrip(to place: Place) {
+        tripSession.newTrip(to: place)
+        showPlanner()
+    }
+
+    // Add to Trip on a place. A result from an along-route search knows where it sits on the route,
+    // so it goes into that leg; anything else goes just before the final destination.
+    func addToTrip(_ recommendation: Recommendation) {
+        tripSession.insertStop(recommendation.place,
+                               distanceAlongRoute: recommendation.routeFit?.distanceAlongRoute)
+        showPlanner()
+    }
+
+    // The planner on its own, so Back goes home. The search is cleared too:
+    // the route just changed, so its detour times are out of date.
+    private func showPlanner() {
+        clearSearch()
+        path = [.tripPlanner]
+        detent = .medium
+    }
+
     // Back to the map with the route in view.
     func startTrip() {
         path = []
         detent = .peek
-        cameraPosition = .automatic
+        // Just the route. `.automatic` fits every pin on the map, and a saved place
+        // in another state zooms out so far the route can't be seen.
+        frameRoute(tripSession.legs)
     }
 
     func frameRoute(_ legs: [MKRoute]) {
@@ -144,7 +187,9 @@ final class MapHomeViewModel {
     private func showResults(_ intent: SearchIntent, titled title: String) {
         repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title) }
         let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
-        let location = locationManager.currentLocation
+        // From where you are when the trip starts here. A trip from somewhere else is searched
+        // from its own start, since you aren't on it yet.
+        let location = tripSession.startsAtCurrentLocation ? locationManager.currentLocation : nil
 
         searchTask?.cancel()
         path = [.results]

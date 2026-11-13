@@ -8,18 +8,22 @@
 import MapKit
 import SwiftUI
 
-// Full info for one place, with actions to save it, add it to the trip, or get directions.
+// Full info for one place, with actions to get directions, add it to the trip, or save it.
 struct PlaceDetailView: View {
     let recommendation: Recommendation
 
+    @Environment(MapHomeViewModel.self) private var mapHome
     @Environment(TripSession.self) private var tripSession
     @Environment(SavedPlacesStore.self) private var savedPlaces
+    @State private var isConfirmingNewTrip = false
 
     private var place: Place { recommendation.place }
 
     var body: some View {
         List {
             RecommendationCard(recommendation: recommendation)
+
+            tripButtons
 
             if place.phoneNumber != nil || place.website != nil {
                 Section {
@@ -43,23 +47,73 @@ struct PlaceDetailView: View {
                     savedPlaces.toggle(place)
                 }
 
-                Button(tripSession.hasStop(place) ? "Remove from Trip" : "Add to Trip") {
-                    tripSession.toggleStop(place)
-                }
-                .disabled(!tripSession.canStartTrip)
-
                 Button("Directions in Apple Maps") {
                     place.mapItem.openInMaps(launchOptions: [
                         MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
                     ])
                 }
-            } footer: {
-                if !tripSession.canStartTrip {
-                    Text("Plan a trip to add stops to it.")
-                }
             }
         }
         .navigationTitle(place.name)
+        .confirmationDialog("Replace your current trip?", isPresented: $isConfirmingNewTrip,
+                            titleVisibility: .visible) {
+            Button("New Trip to \(place.name)", role: .destructive) {
+                mapHome.planTrip(to: place)
+            }
+        } message: {
+            Text("Your stops will be removed. To keep them, use Add to Trip instead.")
+        }
+    }
+
+    // Like Apple Maps' place card: Directions is the big button, unless there's already a trip,
+    // and then adding to it is the likelier choice.
+    private var tripButtons: some View {
+        Section {
+            HStack {
+                if tripSession.hasTrip {
+                    Button {
+                        mapHome.addToTrip(recommendation)
+                    } label: {
+                        Label("Add to Trip", systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
+                            .foregroundStyle(.white)   // a list tints icons blue, which vanishes on the blue button
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    directionsButton(isProminent: false)
+                } else {
+                    directionsButton(isProminent: true)
+                }
+            }
+            .controlSize(.large)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    @ViewBuilder
+    private func directionsButton(isProminent: Bool) -> some View {
+        let button = Button {
+            directions()
+        } label: {
+            Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                .frame(maxWidth: .infinity)
+                .foregroundStyle(isProminent ? Color.white : Color.accentColor)
+        }
+        if isProminent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    // Replacing a plain A-to-B trip loses nothing, so only a trip with stops asks first.
+    private func directions() {
+        if tripSession.items.count > 2 {
+            isConfirmingNewTrip = true
+        } else {
+            mapHome.planTrip(to: place)
+        }
     }
 
     private func phoneURL(_ phone: String) -> URL? {

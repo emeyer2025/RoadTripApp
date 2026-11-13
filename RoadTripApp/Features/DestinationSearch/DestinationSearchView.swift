@@ -8,20 +8,34 @@
 import SwiftUI
 import MapKit
 
-// Search-as-you-type for the trip destination.
+// Search-as-you-type for a place in the trip. Hands back a Place, like the main search.
+// Pass `onChooseCurrentLocation` when picking the starting point, so Current Location is offered first.
 struct DestinationSearchView: View {
-    var onSelect: (MKMapItem) -> Void
+    var onChooseCurrentLocation: (() -> Void)?
+    var onSelect: (Place) -> Void
 
+    private let title: String
     @State private var viewModel: DestinationSearchViewModel
     @Environment(\.dismiss) private var dismiss
 
-    init(region: MKCoordinateRegion?, onSelect: @escaping (MKMapItem) -> Void) {
+    init(region: MKCoordinateRegion?,
+         title: String = "Destination",
+         onChooseCurrentLocation: (() -> Void)? = nil,
+         onSelect: @escaping (Place) -> Void) {
+        self.title = title
+        self.onChooseCurrentLocation = onChooseCurrentLocation
         self.onSelect = onSelect
         _viewModel = State(initialValue: DestinationSearchViewModel(region: region))
     }
 
     var body: some View {
         List {
+            if let onChooseCurrentLocation {
+                Button(action: onChooseCurrentLocation) {
+                    PlaceRow(title: "Current Location", systemImage: "location.fill")
+                }
+            }
+
             if let message = viewModel.errorMessage {
                 if let failed = viewModel.failed {
                     RetryRow(message: message) { choose(failed) }
@@ -50,17 +64,17 @@ struct DestinationSearchView: View {
                     .disabled(viewModel.resolving != nil)
                 }
             } else {
-                ForEach(viewModel.choices, id: \.self) { item in
+                ForEach(viewModel.choices) { place in
                     Button {
-                        onSelect(item)
+                        onSelect(place)
                     } label: {
-                        PlaceRow(title: item.name ?? "Unnamed place", subtitle: item.placemark.title)
+                        PlaceRow(title: place.name, subtitle: place.address)
                     }
                 }
             }
         }
-        .searchable(text: $viewModel.query, prompt: "Where to?")
-        .navigationTitle("Destination")
+        .searchable(text: $viewModel.query, prompt: onChooseCurrentLocation == nil ? "Where to?" : "Start from…")
+        .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -70,8 +84,8 @@ struct DestinationSearchView: View {
 
     private func choose(_ suggestion: MKLocalSearchCompletion) {
         Task {
-            if let item = await viewModel.resolve(suggestion) {
-                onSelect(item)
+            if let place = await viewModel.resolve(suggestion) {
+                onSelect(place)
             }
         }
     }
@@ -80,5 +94,11 @@ struct DestinationSearchView: View {
 #Preview {
     NavigationStack {
         DestinationSearchView(region: nil) { _ in }
+    }
+}
+
+#Preview("Starting point") {
+    NavigationStack {
+        DestinationSearchView(region: nil, title: "Starting Point", onChooseCurrentLocation: {}) { _ in }
     }
 }

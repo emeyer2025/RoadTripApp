@@ -26,13 +26,17 @@ struct MapHomeView: View {
                     .stroke(.blue, lineWidth: 5)
             }
 
-            ForEach(tripSession.waypoints) { waypoint in
-                Marker(item: waypoint.mapItem)
-            }
-
-            ForEach(tripSession.stops) { stop in
-                Marker(stop.name, systemImage: stop.icon, coordinate: stop.coordinate)
-                    .tint(stop.color)
+            ForEach(Array(tripSession.items.enumerated()), id: \.element.id) { index, item in
+                if let place = item.place {
+                    if index == 0 {
+                        // The blue dot only ever means Current Location, so a chosen start gets its own marker.
+                        Annotation(place.name, coordinate: place.coordinate) {
+                            StartMarker()
+                        }
+                    } else {
+                        Marker(item: place.mapItem)
+                    }
+                }
             }
 
             ForEach(model.search.results) { recommendation in
@@ -108,6 +112,17 @@ struct MapHomeView: View {
                     }
                 }
         }
+    }
+}
+
+// Where a trip starts when it isn't Current Location: a hollow circle, like Apple Maps.
+private struct StartMarker: View {
+    var body: some View {
+        Circle()
+            .fill(.white)
+            .stroke(Color(.darkGray), lineWidth: 4)
+            .frame(width: 18, height: 18)
+            .shadow(radius: 2)
     }
 }
 

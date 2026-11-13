@@ -9,4 +9,6 @@
 struct RouteFit {
     let detourMinutes: Int
     let milesAhead: Double
+    // Meters from the route's start to the closest point, so Add to Trip can put it in the right leg.
+    var distanceAlongRoute: Double? = nil
 }

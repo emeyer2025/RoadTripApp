@@ -15,6 +15,18 @@ private func place(_ name: String) -> Place {
     Place(id: name, name: name, category: nil, coordinate: CLLocationCoordinate2D(latitude: 35, longitude: -79))
 }
 
+// Waits for `condition` instead of sleeping a fixed time. Tests share the main actor,
+// so a fixed sleep can come up short when many of them run at once.
+@MainActor
+private func eventually(within limit: Duration = .seconds(2), _ condition: () -> Bool) async throws -> Bool {
+    let deadline = ContinuousClock.now + limit
+    while !condition() {
+        if ContinuousClock.now >= deadline { return false }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+}
+
 @MainActor
 struct SearchLoadingTests {
     private func quickSearch() -> SearchViewModel {
@@ -45,17 +57,17 @@ struct SearchLoadingTests {
 
     @Test func slowSearchSaysSoThenTimesOut() async throws {
         let search = quickSearch()
+        search.timeoutAfter = .milliseconds(300)
         let load = Task {
             await search.load(titled: "Gas") { _, _ in
-                try await Task.sleep(for: .milliseconds(400))
+                try await Task.sleep(for: .seconds(1))
                 return Recommendation.samples
             }
         }
-        try await Task.sleep(for: .milliseconds(70))
-        #expect(search.isSlow)
+        #expect(try await eventually { search.isSlow })
+        guard case .loading = search.phase else { Issue.record("timed out before saying it was slow"); return }
 
-        try await Task.sleep(for: .milliseconds(120))
-        guard case .failed = search.phase else { Issue.record("expected timeout"); return }
+        #expect(try await eventually { if case .failed = search.phase { true } else { false } })
         #expect(!search.isSlow)
 
         // The answer arriving after the timeout must not bring the screen back.
@@ -105,74 +117,355 @@ private func emptyFolder() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "test-\(UUID().uuidString)")
 }
 
-private func wilmington() -> MKMapItem {
-    let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 34.2, longitude: -77.9)))
-    item.name = "Wilmington"
-    return item
+private func place(_ name: String, latitude: Double, longitude: Double) -> Place {
+    Place(id: name, name: name, category: nil, coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+}
+
+private let home = place("Home", latitude: 35.9, longitude: -79.0)
+private let raleigh = place("Raleigh", latitude: 35.8, longitude: -78.6)
+private let sheetz = place("Sheetz", latitude: 35.0, longitude: -78.3)
+private let wilmington = place("Wilmington", latitude: 34.2, longitude: -77.9)
+
+// Stands in for MKDirections: counts the legs asked for, and can fail on purpose.
+private final class FakeRouter {
+    private(set) var legsRouted = 0
+    var fails = false
+
+    func route(_ from: CLLocationCoordinate2D, _ to: CLLocationCoordinate2D, _ avoidTolls: Bool) async throws -> MKRoute {
+        if fails { throw RouteError.noRouteFound }
+        legsRouted += 1
+        return MKRoute()
+    }
 }
 
 @MainActor
 struct TripSessionTests {
-    private func session(in folder: URL = emptyFolder()) -> TripSession {
-        TripSession(locationManager: LocationManager(), directory: folder)
+    private func session(in folder: URL = emptyFolder(),
+                         router: FakeRouter = FakeRouter(),
+                         location: CLLocationCoordinate2D? = nil) -> TripSession {
+        let locationManager = LocationManager()
+        locationManager.currentLocation = location
+        return TripSession(locationManager: locationManager, directory: folder, routeDelay: .zero,
+                           routeLeg: { try await router.route($0, $1, $2) })
     }
 
-    @Test func clearingEveryDestinationClearsTheStops() {
+    private func names(_ session: TripSession) -> [String] {
+        session.items.map(\.name)
+    }
+
+    // MARK: Building a trip
+
+    @Test func newTripStartsAtCurrentLocation() {
         let session = session()
-        session.add(wilmington())
-        session.toggleStop(place("Sheetz"))
+        #expect(names(session) == ["Current Location"])
+        #expect(!session.hasTrip)
+    }
+
+    @Test func addPutsThePlaceAtTheEnd() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        #expect(names(session) == ["Current Location", "Raleigh", "Wilmington"])
+    }
+
+    @Test func samePlaceCanBeInTheTripTwice() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(wilmington)
+        session.add(home)
+        #expect(names(session) == ["Home", "Wilmington", "Home"])
+        #expect(Set(session.items.map(\.id)).count == 3)
+    }
+
+    @Test func stopGoesBeforeTheFinalDestination() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        session.insertStop(sheetz)
+        #expect(names(session) == ["Current Location", "Raleigh", "Sheetz", "Wilmington"])
+    }
+
+    @Test func stopWithNoTripBecomesTheDestination() {
+        let session = session()
+        session.insertStop(sheetz)
+        #expect(names(session) == ["Current Location", "Sheetz"])
+    }
+
+    @Test func stopFoundAlongTheRouteGoesInItsLeg() {
+        let lengths: [CLLocationDistance] = [10_000, 20_000, 5_000]
+        #expect(TripSession.leg(containing: 4_000, legLengths: lengths) == 0)
+        #expect(TripSession.leg(containing: 10_000, legLengths: lengths) == 0)
+        #expect(TripSession.leg(containing: 12_000, legLengths: lengths) == 1)
+        #expect(TripSession.leg(containing: 33_000, legLengths: lengths) == 2)
+        #expect(TripSession.leg(containing: 99_000, legLengths: lengths) == 2)
+    }
+
+    @Test func newTripReplacesEverything() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        session.add(wilmington)
+        session.newTrip(to: sheetz)
+        #expect(names(session) == ["Current Location", "Sheetz"])
+    }
+
+    @Test func movingAnItemFirstMakesItTheStart() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        session.move(from: IndexSet(integer: 2), to: 0)
+        #expect(names(session) == ["Wilmington", "Current Location", "Raleigh"])
+        #expect(!session.startsAtCurrentLocation)
+    }
+
+    // MARK: Deleting
+
+    @Test func cannotDeleteBelowTwoItems() {
+        let session = session()
+        session.add(wilmington)
+        session.remove(at: IndexSet(integer: 1))
         session.remove(at: IndexSet(integer: 0))
-        #expect(session.stops.isEmpty)
+        #expect(names(session) == ["Current Location", "Wilmington"])
     }
 
-    @Test func togglingAStopAddsThenRemovesIt() {
+    @Test func cannotDeleteTheOnlyStartingPoint() {
         let session = session()
-        session.toggleStop(place("Sheetz"))
-        #expect(session.hasStop(place("Sheetz")))
-        session.toggleStop(place("Sheetz"))
-        #expect(!session.hasStop(place("Sheetz")))
+        session.remove(at: IndexSet(integer: 0))
+        #expect(names(session) == ["Current Location"])
     }
+
+    @Test func deletingTheStartMakesTheNextItemTheStart() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        session.remove(at: IndexSet(integer: 0))
+        #expect(names(session) == ["Raleigh", "Wilmington"])
+    }
+
+    @Test func deletingSeveralAtOnceStillKeepsTwo() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        session.remove(at: IndexSet([1, 2]))
+        #expect(session.items.count == 3)
+    }
+
+    @Test func clearGoesBackToNoTrip() {
+        let session = session()
+        session.add(wilmington)
+        session.clear()
+        #expect(names(session) == ["Current Location"])
+    }
+
+    // MARK: Routing
+
+    @Test func routesOneLegPerPairOfItems() async {
+        let router = FakeRouter()
+        let session = session(router: router)
+        session.setStart(.place(home))
+        session.add(raleigh)
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 2)
+        #expect(session.isRouteCurrent)
+        #expect(session.legTravelTime(to: 0) == nil)
+        #expect(session.legTravelTime(to: 2) != nil)
+    }
+
+    @Test func changingOnlyTheStartRoutesAgain() async {
+        let router = FakeRouter()
+        let session = session(router: router)
+        session.setStart(.place(home))
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 1)
+
+        session.setStart(.place(raleigh))
+        #expect(!session.isRouteCurrent)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 2)
+        #expect(session.isRouteCurrent)
+    }
+
+    @Test func switchingTheStartToCurrentLocationRoutesAgain() async {
+        let router = FakeRouter()
+        let session = session(router: router, location: raleigh.coordinate)
+        session.setStart(.place(home))
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+
+        session.setStart(.currentLocation)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 2)
+        #expect(session.isRouteCurrent)
+    }
+
+    @Test func deletingAStopReusesTheLegsThatDidNotChange() async {
+        let router = FakeRouter()
+        let session = session(router: router)
+        session.setStart(.place(home))
+        session.add(raleigh)
+        session.add(sheetz)
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 3)
+
+        // Home → Raleigh is kept; only Raleigh → Wilmington is new.
+        session.remove(at: IndexSet(integer: 2))
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 4)
+    }
+
+    @Test func tripFromAPlaceRoutesWithoutLocation() async {
+        let router = FakeRouter()
+        let session = session(router: router, location: nil)
+        session.setStart(.place(home))
+        session.add(wilmington)
+        #expect(!session.needsLocation)
+        await session.routeUpdateFinished()
+        #expect(session.isRouteCurrent)
+    }
+
+    @Test func tripFromCurrentLocationWaitsForLocation() async {
+        let router = FakeRouter()
+        let session = session(router: router, location: nil)
+        session.add(wilmington)
+        #expect(session.needsLocation)
+        await session.routeUpdateFinished()
+        #expect(router.legsRouted == 0)
+        #expect(!session.isRouteCurrent)
+    }
+
+    // MARK: Start Trip
+
+    @Test func canStartTripFromCurrentLocationOnceRouted() async {
+        let session = session(location: raleigh.coordinate)
+        #expect(!session.canStartTrip)          // no destination yet
+        session.add(wilmington)
+        #expect(!session.canStartTrip)          // still routing
+        await session.routeUpdateFinished()
+        #expect(session.canStartTrip)
+    }
+
+    @Test func cannotStartTripFromAChosenPlace() async {
+        let session = session(location: raleigh.coordinate)
+        session.setStart(.place(home))
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        #expect(session.isRouteCurrent)          // the route still shows
+        #expect(!session.canStartTrip)
+    }
+
+    @Test func cannotStartTripWhenRoutingFailed() async {
+        let router = FakeRouter()
+        router.fails = true
+        let session = session(router: router, location: raleigh.coordinate)
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        #expect(session.routeErrorMessage != nil)
+        #expect(!session.canStartTrip)
+    }
+
+    // MARK: Kept on the phone
 
     @Test func oldTripIsOfferedNotLoaded() {
         let folder = emptyFolder()
         let first = session(in: folder)
-        first.add(wilmington())
-        first.toggleStop(place("Sheetz"))
+        first.setStart(.place(home))
+        first.add(wilmington)
 
         let relaunched = session(in: folder)
-        #expect(relaunched.waypoints.isEmpty)
-        #expect(relaunched.resumableDestinations == ["Wilmington"])
+        #expect(names(relaunched) == ["Current Location"])
+        #expect(relaunched.resumableItems.map(\.name) == ["Home", "Wilmington"])
 
         relaunched.resumeTrip()
-        #expect(relaunched.waypoints.map(\.name) == ["Wilmington"])
-        #expect(relaunched.hasStop(place("Sheetz")))
-        #expect(relaunched.resumableDestinations.isEmpty)
+        #expect(names(relaunched) == ["Home", "Wilmington"])
+        #expect(relaunched.items.map(\.id) == first.items.map(\.id))   // IDs survive the relaunch
+        #expect(relaunched.resumableItems.isEmpty)
+    }
+
+    @Test func tripSavedInTheOldFormatStillResumes() throws {
+        struct OldTrip: Codable {
+            var waypoints: [Place]
+            var stops: [Place]
+        }
+        let folder = emptyFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(OldTrip(waypoints: [raleigh, wilmington], stops: [sheetz]))
+            .write(to: folder.appending(path: "current-trip.json"))
+
+        let session = session(in: folder)
+        #expect(session.resumableItems.map(\.name) == ["Current Location", "Raleigh", "Sheetz", "Wilmington"])
+        session.resumeTrip()
+        #expect(session.startsAtCurrentLocation)
+        #expect(session.items.count == 4)
     }
 
     @Test func dismissedTripIsNotOfferedAgain() {
         let folder = emptyFolder()
-        session(in: folder).add(wilmington())
+        session(in: folder).add(wilmington)
         session(in: folder).dismissResumableTrip()
-        #expect(session(in: folder).resumableDestinations.isEmpty)
+        #expect(session(in: folder).resumableItems.isEmpty)
     }
 
     @Test func newTripReplacesTheOldOne() {
         let folder = emptyFolder()
-        session(in: folder).add(wilmington())
+        session(in: folder).add(wilmington)
 
         let relaunched = session(in: folder)
-        relaunched.add(MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.8, longitude: -78.6))))
-        #expect(relaunched.resumableDestinations.isEmpty)
-        #expect(session(in: folder).resumableDestinations.count == 1)
-        #expect(session(in: folder).resumableDestinations != ["Wilmington"])
+        relaunched.add(raleigh)
+        #expect(relaunched.resumableItems.isEmpty)
+        #expect(session(in: folder).resumableItems.last?.name == "Raleigh")
     }
 
     @Test func clearedTripIsNotOffered() {
         let folder = emptyFolder()
         let first = session(in: folder)
-        first.add(wilmington())
-        first.remove(at: IndexSet(integer: 0))
-        #expect(session(in: folder).resumableDestinations.isEmpty)
+        first.add(wilmington)
+        first.clear()
+        #expect(session(in: folder).resumableItems.isEmpty)
+    }
+}
+
+@MainActor
+struct TripPlannerViewModelTests {
+    @Test func tripFromAPlaceNeverWaitsForLocation() {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(),
+                                  routeLeg: { _, _, _ in MKRoute() })
+        session.setStart(.place(home))
+        session.add(wilmington)
+        let status = TripPlannerViewModel().routeStatus(for: session, hasLocation: false, isLocationDenied: true)
+        guard case .calculating = status else { Issue.record("expected calculating, got \(status)"); return }
+    }
+
+    @Test func tripFromCurrentLocationAsksForLocation() {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(),
+                                  routeLeg: { _, _, _ in MKRoute() })
+        session.add(wilmington)
+        let status = TripPlannerViewModel().routeStatus(for: session, hasLocation: false, isLocationDenied: true)
+        guard case .locationDenied = status else { Issue.record("expected locationDenied, got \(status)"); return }
+    }
+
+    @Test func firstRowIconShowsWhatKindOfStartItIs() {
+        let viewModel = TripPlannerViewModel()
+        #expect(viewModel.icon(for: TripItem(.currentLocation), at: 0) == "location.fill")
+        #expect(viewModel.icon(for: TripItem(.place(home)), at: 0) == "circle")
+        #expect(viewModel.icon(for: TripItem(.place(home)), at: 1) == "mappin.circle.fill")
+        #expect(viewModel.icon(for: TripItem(.currentLocation), at: 2) == "mappin.circle.fill")
+    }
+
+    @Test func startTripHintOnlyForAChosenStart() {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(),
+                                  routeLeg: { _, _, _ in MKRoute() })
+        let viewModel = TripPlannerViewModel()
+        session.add(wilmington)
+        #expect(viewModel.startTripHint(for: session) == nil)
+
+        viewModel.picker = .start
+        viewModel.chooseStart(.place(home), in: session)
+        #expect(viewModel.picker == nil)
+        #expect(session.items.first?.name == "Home")
+        #expect(viewModel.startTripHint(for: session) != nil)
     }
 }
 
@@ -305,5 +598,52 @@ struct SettingsStoreTests {
         let store = SettingsStore(defaults: defaults)
         #expect(store.isReady)
         #expect(store.settings == cached)
+    }
+}
+
+@MainActor
+struct MapHomeTripTests {
+    private func mapHome(_ session: TripSession) -> MapHomeViewModel {
+        let suite = "test-\(UUID().uuidString)"
+        return MapHomeViewModel(tripSession: session, locationManager: LocationManager(),
+                                settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
+                                savedPlaces: SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder()))
+    }
+
+    private func session() -> TripSession {
+        TripSession(locationManager: LocationManager(), directory: emptyFolder(), routeLeg: { _, _, _ in MKRoute() })
+    }
+
+    @Test func directionsReplacesTheTripAndOpensThePlanner() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        let model = mapHome(session)
+        model.search.preview(Recommendation.samples, titled: "Gas")
+        model.path = [.results, .place(wilmington)]
+
+        model.planTrip(to: wilmington)
+        #expect(session.items.map(\.name) == ["Current Location", "Wilmington"])
+        #expect(model.path == [.tripPlanner])
+        #expect(model.detent == .medium)
+        #expect(model.search.results.isEmpty)
+    }
+
+    @Test func addToTripWithoutARouteGoesBeforeTheFinalDestination() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        let model = mapHome(session)
+
+        model.addToTrip(Recommendation(place: sheetz))
+        #expect(session.items.map(\.name) == ["Current Location", "Raleigh", "Sheetz", "Wilmington"])
+        #expect(model.path == [.tripPlanner])
+    }
+
+    @Test func planButtonRaisesThePeekingSheet() {
+        let model = mapHome(session())
+        model.openPlanner()
+        #expect(model.path == [.tripPlanner])
+        #expect(model.detent == .medium)
     }
 }
