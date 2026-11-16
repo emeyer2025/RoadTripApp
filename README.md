@@ -23,7 +23,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 12, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 15, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -38,10 +38,12 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 8 | Removed gas prices; everything merged into `main` |
 | Nov 9 | Persistence: saved places work offline, and the current trip survives the app closing ([details](#persistence-whats-stored-where)) |
 | Nov 12 | Trip planning like Apple Maps: one ordered list (start, stops, final destination), routing through every stop, a starting point other than your location, and Directions / Add to Trip from any place |
+| Nov 15 | Shared data shapes for AI search and ranking: must-haves on `SearchIntent`, `PlaceFacts` (reviews data), `PlaceFeedback` (visited places), and the `RankingService` interface. Ranking keeps search order for now |
 
 ### Known limitations
 
-- **No gas prices, opening hours, or ratings.** MapKit doesn't provide them, and we have no other source.
+- **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill doesn't show.
+- **Every restaurant is labeled Fast Food.** MapKit has one restaurant category, and `fastFood` maps to it. A separate Restaurant category is planned with the next migration.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
 - **Search along a trip covers ~60 miles.** From your location when the trip starts there, or from the trip's start otherwise. Searching a whole long route at once would go over MapKit's rate limit.
@@ -51,10 +53,13 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ### Next up
 
-- **Current assignment:** persistence layer and a write-up of why we built it this way ([details](#persistence-whats-stored-where))
+- Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- AI ranking that explains why each stop was recommended (`Recommendation.reason` is ready for it)
+- AI search: plain-language requests turned into a `SearchIntent` on the device, points-based ranking in `RankingService`, and a one-line reason for each of the top 3
+- Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
+- Visited places with thumbs up or down, plus Favorites and Avoid lists in Settings
+- A Restaurant category, separate from Fast Food
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
 - Trip summary before you leave
