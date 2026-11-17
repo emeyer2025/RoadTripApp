@@ -22,6 +22,7 @@ extension View {
             .environment(tripSession)
             .environment(settings)
             .environment(savedPlaces)
+            .environment(FeedbackStore())
             .environment(mapHome)
     }
 }

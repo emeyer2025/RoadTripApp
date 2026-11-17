@@ -12,6 +12,7 @@ import SwiftUI
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @Environment(SavedPlacesStore.self) private var savedPlaces
+    @Environment(FeedbackStore.self) private var feedback
     @Environment(TripSession.self) private var tripSession
     @State private var isShowingSettings = false
     @FocusState private var isSearchFocused: Bool
@@ -49,10 +50,11 @@ struct SearchHomeView: View {
             searchBar
         }
         .toolbar(.hidden, for: .navigationBar)
-        // Each time you come back here, tries saved places again if the last load or save failed.
+        // Each time you come back here, tries saved places and visits again if the last load or change failed.
         .task(id: model.path.isEmpty) {
             if model.path.isEmpty {
                 await savedPlaces.retryIfNeeded()
+                await feedback.retryIfNeeded()
             }
         }
         .onChange(of: isSearchFocused) { _, focused in
