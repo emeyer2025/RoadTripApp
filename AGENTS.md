@@ -25,8 +25,8 @@ An iOS app (SwiftUI + MapKit, iOS 18.5+) that finds food, gas, and coffee along 
 
 ## Code rules
 
-- **MVVM.** ViewModels are `@MainActor @Observable final class <Screen>ViewModel`. A view creates its own with `@State private var viewModel = ...`. App-wide state (`TripSession`, `MapHomeViewModel`, `SettingsStore`, `SavedPlacesStore`, `LocationManager`) is created in `RoadTripAppApp` and passed through `.environment`.
-- **Views never call services.** Only `SavedPlacesRepository` and `SettingsRepository` talk to Supabase, and only the ViewModels and stores call them.
+- **MVVM.** ViewModels are `@MainActor @Observable final class <Screen>ViewModel`. A view creates its own with `@State private var viewModel = ...`. App-wide state (`TripSession`, `MapHomeViewModel`, `SettingsStore`, `SavedPlacesStore`, `FeedbackStore`, `LocationManager`) is created in `RoadTripAppApp` and passed through `.environment`.
+- **Views never call services.** Only `SavedPlacesRepository`, `SettingsRepository`, and `FeedbackRepository` talk to Supabase, and only the ViewModels and stores call them.
 - **Folders by feature.** A screen's View and ViewModel go in `Features/<Screen>/`. Anything used by two or more features goes in `Shared/` (Models, Services, Components, Utilities).
 - **Check `Shared/Components/` before building UI.** Reuse `RecommendationCard`, `PlaceRow`, `CategoryBadge`, `StatusPill`, `.cardBackground()`, the loading placeholders, and the retry views.
 - **Every network call needs a loading state and an error state.** Use the skeletons or `LoadingStatusRow` while loading, and `RetryStateView` or `RetryRow` on failure. Show errors with `error.userMessage` (`Shared/Utilities/UserFacingError.swift`), never raw error text.
