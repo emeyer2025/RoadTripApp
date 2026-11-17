@@ -43,10 +43,12 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 17 | Offline sync pulled out of `SavedPlacesStore` into `SyncedList`, a generic type any store can use. No change to what the app does ([details](#persistence-whats-stored-where)) |
 | Nov 17 | Visited places in the app: `FeedbackRepository` (through `record_visit`) and `FeedbackStore`, which works offline like saved places. No screen uses it yet ([details](#persistence-whats-stored-where)) |
 | Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line. Search doesn't use it yet ([details](#ranking-how-places-are-scored)) |
+| Nov 17 | Reviews data on result cards, shown with sample data until Foursquare is connected: the rating ("★ 9.1/10"), a tag for each must-have the search asked for ("Drive-thru", or "Drive-thru: not confirmed" in gray), reasons that stop at two lines, and "Powered by Foursquare" on Search Results and Place Detail when a place has reviews data ([components](#shared-components)) |
 
 ### Known limitations
 
-- **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill doesn't show.
+- **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill, rating, must-have tags, and "Powered by Foursquare" don't show.
+- **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
 - **Visits, Favorites, and Avoid are stored but not used yet.** `FeedbackStore` loads and syncs visits, but there's no Been here? control or Visited list yet. Favorites and Avoid are on `UserSettings` with no Settings section to edit them. `RankingService` reads all three, but search doesn't call ranking yet.
 - **Ranking removes places closed now, not when you'd arrive.** A stop 50 miles ahead that opens in 20 minutes is dropped. `rank` already takes `now` so arrival time can replace it.
@@ -59,7 +61,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ### Next up
 
-- Connect `RankingService` to search results, and show `fallbackReason` on the cards until AI reasons exist
+- Connect `RankingService` to search results, and show `fallbackReason` on the cards until AI reasons exist. Keep the search's must-haves in `SearchViewModel` and pass them to `RecommendationCard(recommendation:mustHaves:)` on Search Results and Place Detail. The card already shows the rating and detour, so the reason line shouldn't repeat them (for example, use taste and history parts first)
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
@@ -165,12 +167,13 @@ We didn't build a large component library up front. We only pulled out pieces th
 
 | Component | What it is | Used in |
 |---|---|---|
-| `RecommendationCard` | Summary of a result: name, reason, detour, open/closed | Search Results, Place Detail |
+| `RecommendationCard` | Summary of a result: name, reason (two lines at most), detour, rating, open/closed, and a tag for each must-have passed in `mustHaves` | Search Results, Place Detail |
 | `CategoryBadge` | A category's icon and name in its color | Search Home chips (and anywhere a category is shown) |
 | `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Places, Trip Planner |
-| `StatusPill` | Small colored tag (`Open`, `Closed`) | `RecommendationCard` |
+| `StatusPill` | Small colored tag (`Open`, `Closed`, `Drive-thru`, `Drive-thru: not confirmed`) with an optional VoiceOver label | `RecommendationCard` |
+| `FoursquareAttribution` | "Powered by Foursquare", required on any screen showing Foursquare data. Show it only when a place on screen has `facts` | Search Results, Place Detail (section footers) |
 | `.cardBackground()` | Frosted background for things floating over the map | Map Home (route error banner) |
-| `Formatters` | Travel time and distance text | Trip Planner |
+| `Formatters` | Travel time, distance, and rating text | Trip Planner, `RecommendationCard` |
 
 Each component has a `#Preview`, so you can see it in Xcode's canvas without running the app.
 
