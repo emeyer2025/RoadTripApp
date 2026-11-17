@@ -34,3 +34,36 @@ struct RankingService {
         candidates.map { RankedPlace(recommendation: $0, score: 0, parts: []) }
     }
 }
+
+// Word matching for Favorites, Avoid, and preferences, and chain names for thumbs up.
+extension RankingService {
+    // Text as plain words: case and accents folded, apostrophes dropped ("McDonald's" → "mcdonalds"),
+    // and every other symbol a break ("Chick-fil-A" → "chick fil a").
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
+            .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    // True when the phrase's words appear together, in order, in one of the texts.
+    // "Thai" matches "Thai Restaurant" but not "Thailand Tires".
+    static func matches(_ phrase: String, in texts: [[String]]) -> Bool {
+        let target = words(phrase)
+        guard !target.isEmpty else { return false }
+        return texts.contains { text in
+            text.count >= target.count
+                && (0...(text.count - target.count)).contains { Array(text[$0 ..< $0 + target.count]) == target }
+        }
+    }
+
+    // "Chick-fil-A – Eastgate" → "chick fil a", so a thumbs up carries to the chain's other locations.
+    static func chainName(_ name: String) -> String {
+        var chain = name
+        for separator in [" – ", " — ", " - "] {
+            if let range = chain.range(of: separator) { chain = String(chain[..<range.lowerBound]) }
+        }
+        return words(chain).joined(separator: " ")
+    }
+}
