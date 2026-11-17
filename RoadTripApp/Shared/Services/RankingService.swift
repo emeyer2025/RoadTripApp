@@ -10,7 +10,7 @@ struct ScorePart: Equatable {
     enum Kind { case rating, detour, taste, history, timing, unconfirmed }
     let kind: Kind
     let points: Double     // negative for `unconfirmed`
-    let detail: String     // "9.0/10", "6 min", "date night"
+    let detail: String     // "9.0/10", "6 min", "BBQ", "you liked it"
 }
 
 // A place that passed the rules, with its score.
@@ -20,17 +20,154 @@ struct RankedPlace: Identifiable {
     let parts: [ScorePart]
 
     var id: Place.ID { recommendation.id }
+
+    // "9.1/10 · 4 min off route": the two parts that earned the most, for the reason line until
+    // on-device AI writes reasons. A missing rating's neutral 15 is left out; it isn't a reason to stop.
+    var fallbackReason: String? {
+        let reasons = parts.enumerated()
+            .filter { $0.element.points > 0 && !($0.element.kind == .rating && recommendation.facts?.rating == nil) }
+            .sorted { $0.element.points != $1.element.points ? $0.element.points > $1.element.points : $0.offset < $1.offset }
+            .prefix(2)
+            .map(\.element.phrase)
+        return reasons.isEmpty ? nil : reasons.joined(separator: " · ")
+    }
+}
+
+private extension ScorePart {
+    // How a part reads inside a reason line.
+    var phrase: String {
+        guard kind == .detour else { return detail }
+        return detail == "0 min" ? "on your route" : "\(detail) off route"
+    }
 }
 
 // Orders search results by points. Plain Swift, not AI, so the same input always ranks the same way.
 struct RankingService {
-    // Placeholder: keeps the incoming order and drops nothing until real scoring lands.
-    // `now` is passed in so "closed when you'd arrive" can be tested at a fixed time.
+    // Every number in the scoring table, so tuning is a one-line change. The README explains each.
+    enum Points {
+        static let rating = 30.0            // a 10/10 place
+        static let missingRating = 15.0     // neutral: half of `rating`
+        static let detour = 25.0            // a 0-minute detour; the max detour gets 0
+        static let favorite = 10.0
+        static let preference = 10.0
+        static let likedPlace = 15.0
+        static let likedChain = 5.0         // a thumbs up at another location of the same chain
+        static let unconfirmed = -10.0      // each must-have the data can't confirm
+    }
+
+    // `now` is for "closed when you'd arrive" later. For now a place is removed only if it's closed now.
     func rank(_ candidates: [Recommendation],
               intent: SearchIntent,
               settings: UserSettings,
               feedback: [PlaceFeedback],
               now: Date = .now) -> [RankedPlace] {
-        candidates.map { RankedPlace(recommendation: $0, score: 0, parts: []) }
+        // `place_feedback` has one row per place, but a duplicate shouldn't crash ranking.
+        let visits = Dictionary(feedback.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let likedChains = Set(feedback.filter { $0.liked == true }.map { Self.chainName($0.place.name) })
+            .subtracting([""])
+        return candidates
+            .compactMap { ranked($0, intent: intent, settings: settings, visits: visits, likedChains: likedChains) }
+            .sorted(by: Self.ranksHigher)
+    }
+
+    // Nil when a rule removes the place; otherwise its score and the parts that make it up.
+    private func ranked(_ recommendation: Recommendation, intent: SearchIntent, settings: UserSettings,
+                        visits: [Place.ID: PlaceFeedback], likedChains: Set<String>) -> RankedPlace? {
+        let facts = recommendation.facts
+        let texts = ([recommendation.place.name] + (facts?.categories ?? [])).map(Self.words)
+        let visit = visits[recommendation.id]
+        let detour = recommendation.routeFit?.detourMinutes
+        var maxDetour: Int?
+        if case .alongRoute(let limit, _) = intent.scope { maxDetour = limit }
+
+        // Rule 1: remove.
+        if let detour, let maxDetour, detour > maxDetour { return nil }
+        if intent.mustHaves.contains(where: { facts?.has($0) == false }) { return nil }
+        if facts?.isOpenNow == false { return nil }
+        if visit?.liked == false { return nil }
+        if settings.avoid.contains(where: { Self.matches($0, in: texts) }) { return nil }
+
+        // Rule 2: score.
+        var parts: [ScorePart] = []
+
+        if let rating = facts?.rating {
+            let rating = min(max(rating, 0), 10)
+            parts.append(ScorePart(kind: .rating, points: rating * Points.rating / 10,
+                                   detail: String(format: "%.1f/10", rating)))
+        } else {
+            parts.append(ScorePart(kind: .rating, points: Points.missingRating, detail: "no rating"))
+        }
+
+        // No route fit, no detour points. In a `.near` search that's every place, so the order doesn't
+        // change. Along a route it's a drive time still loading, which ranks like the max detour until known.
+        if let detour, let maxDetour {
+            let minutes = min(max(detour, 0), maxDetour)
+            let points = maxDetour > 0 ? Points.detour * Double(maxDetour - minutes) / Double(maxDetour) : Points.detour
+            parts.append(ScorePart(kind: .detour, points: points, detail: "\(detour) min"))
+        }
+
+        if let favorite = settings.favorites.first(where: { Self.matches($0, in: texts) }) {
+            parts.append(ScorePart(kind: .taste, points: Points.favorite, detail: favorite))
+        }
+        // A word match for now; AI tagging replaces it once it exists.
+        if let preference = intent.preferences.first(where: { Self.matches($0, in: texts) }) {
+            parts.append(ScorePart(kind: .taste, points: Points.preference, detail: preference))
+        }
+
+        if visit?.liked == true {
+            parts.append(ScorePart(kind: .history, points: Points.likedPlace, detail: "you liked it"))
+        } else if likedChains.contains(Self.chainName(recommendation.place.name)) {
+            parts.append(ScorePart(kind: .history, points: Points.likedChain, detail: "you liked another location"))
+        }
+
+        // In `MustHave` order, and once each even if the intent repeats one.
+        for mustHave in MustHave.allCases where intent.mustHaves.contains(mustHave) && facts?.has(mustHave) == nil {
+            parts.append(ScorePart(kind: .unconfirmed, points: Points.unconfirmed, detail: mustHave.label))
+        }
+
+        let total = parts.reduce(0) { $0 + $1.points }
+        return RankedPlace(recommendation: recommendation, score: min(max(total, 0), 100), parts: parts)
+    }
+
+    // Rule 3: higher score first, then nearer up the road, then place ID, so ties never swap between runs.
+    private static func ranksHigher(_ a: RankedPlace, _ b: RankedPlace) -> Bool {
+        if a.score != b.score { return a.score > b.score }
+        let aMiles = a.recommendation.routeFit?.milesAhead ?? .infinity
+        let bMiles = b.recommendation.routeFit?.milesAhead ?? .infinity
+        if aMiles != bMiles { return aMiles < bMiles }
+        return a.id < b.id
+    }
+}
+
+// Word matching for Favorites, Avoid, and preferences, and chain names for thumbs up.
+extension RankingService {
+    // Text as plain words: case and accents folded, apostrophes dropped ("McDonald's" → "mcdonalds"),
+    // and every other symbol a break ("Chick-fil-A" → "chick fil a").
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
+            .replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+    }
+
+    // True when the phrase's words appear together, in order, in one of the texts.
+    // "Thai" matches "Thai Restaurant" but not "Thailand Tires".
+    static func matches(_ phrase: String, in texts: [[String]]) -> Bool {
+        let target = words(phrase)
+        guard !target.isEmpty else { return false }
+        return texts.contains { text in
+            text.count >= target.count
+                && (0...(text.count - target.count)).contains { Array(text[$0 ..< $0 + target.count]) == target }
+        }
+    }
+
+    // "Chick-fil-A – Eastgate" → "chick fil a", so a thumbs up carries to the chain's other locations.
+    static func chainName(_ name: String) -> String {
+        var chain = name
+        for separator in [" – ", " — ", " - "] {
+            if let range = chain.range(of: separator) { chain = String(chain[..<range.lowerBound]) }
+        }
+        return words(chain).joined(separator: " ")
     }
 }

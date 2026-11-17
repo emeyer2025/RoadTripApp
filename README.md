@@ -42,12 +42,14 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 16 | Third migration: visited places with thumbs up or down (`place_feedback`, `record_visit`), Favorites and Avoid word lists on settings, and a Restaurant category separate from Fast Food. Migrations now run through the Supabase CLI ([backend](#backend-supabase)) |
 | Nov 17 | Offline sync pulled out of `SavedPlacesStore` into `SyncedList`, a generic type any store can use. No change to what the app does ([details](#persistence-whats-stored-where)) |
 | Nov 17 | Visited places in the app: `FeedbackRepository` (through `record_visit`) and `FeedbackStore`, which works offline like saved places. No screen uses it yet ([details](#persistence-whats-stored-where)) |
+| Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line. Search doesn't use it yet ([details](#ranking-how-places-are-scored)) |
 
 ### Known limitations
 
 - **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill doesn't show.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
-- **Visits, Favorites, and Avoid are stored but not used yet.** `FeedbackStore` loads and syncs visits, but there's no Been here? control or Visited list yet. Favorites and Avoid are on `UserSettings` with no Settings section to edit them. Ranking doesn't read any of them yet.
+- **Visits, Favorites, and Avoid are stored but not used yet.** `FeedbackStore` loads and syncs visits, but there's no Been here? control or Visited list yet. Favorites and Avoid are on `UserSettings` with no Settings section to edit them. `RankingService` reads all three, but search doesn't call ranking yet.
+- **Ranking removes places closed now, not when you'd arrive.** A stop 50 miles ahead that opens in 20 minutes is dropped. `rank` already takes `now` so arrival time can replace it.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
 - **Search along a trip covers ~60 miles.** From your location when the trip starts there, or from the trip's start otherwise. Searching a whole long route at once would go over MapKit's rate limit.
@@ -57,10 +59,11 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ### Next up
 
+- Connect `RankingService` to search results, and show `fallbackReason` on the cards until AI reasons exist
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- AI search: plain-language requests turned into a `SearchIntent` on the device, points-based ranking in `RankingService`, and a one-line reason for each of the top 3
+- AI search: plain-language requests turned into a `SearchIntent` on the device, and a one-line reason for each of the top 3
 - Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
@@ -119,7 +122,8 @@ RoadTripApp/
     │                          RecommendationService, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
     │                          SettingsStore, SyncedList, RefusedByDatabase,
-    │                          FeedbackRepository, FeedbackStore, PlaceRecord
+    │                          FeedbackRepository, FeedbackStore, PlaceRecord,
+│                          RankingService
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
                                UserFacingError, previewEnvironment()
 
@@ -381,6 +385,49 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 ### Testing
 
 `RoadTripAppTests` covers the slow warning, the timeout, late and outdated results being ignored, partial results, friendly errors, stops, and the phone copy of settings. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 tests failed as expected.
+
+## Ranking: how places are scored
+
+`RankingService.rank` turns search results into an ordered list. It's plain Swift, not AI, so the same input always gives the same order, and every point can be traced back to a reason. Search doesn't call it yet.
+
+### 1. Removed
+
+A place is never shown when:
+
+- it's more minutes off the route than the max detour
+- the data says it doesn't have a must-have (for example, drive-thru: no)
+- it's closed now (by the current time, not your arrival time, for now)
+- it matches a word in Avoid
+- you gave it a thumbs down (other locations of the same chain still show)
+
+### 2. Scored
+
+| Part | Points | How |
+|---|---|---|
+| Rating | 0–30 | rating / 10 × 30. A missing rating counts as a neutral 15. |
+| Detour | 0–25 | 0 minutes gets 25, the max detour gets 0, in a straight line. A search near you (no route) has no detour part. |
+| Taste | 0–20 | +10 if a Favorites word matches. +10 if a word from the request's preferences matches. |
+| History | 0–15 | +15 for a thumbs up on this place. +5 for a thumbs up at another location of the same chain. |
+| Timing | 0 | Not scored. Timing requests were cut. |
+| Unconfirmed must-have | −10 each | The data can't say yes or no. The place stays but drops lower. |
+
+The total is kept between 0 and 100. Today the best possible score is 90, since timing adds nothing. Only the order matters, so that's fine.
+
+**Matching words.** Favorites, Avoid, and preferences match a whole word or phrase in the place's name or in any one of its Foursquare categories. Case, accents, and punctuation don't matter. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". Plurals don't match ("Burgers" vs. "Burger Joint"). Preferences use the same word match until AI tagging replaces it, so vibe words like "date night" rarely match yet.
+
+**Chains.** A place's chain is its name before " – " or " - ", so "Chick-fil-A – Eastgate" and "Chick-fil-A – Hillsborough" are the same chain.
+
+### 3. Ordered
+
+Highest score first. Ties go to the place fewer miles ahead, then to the place ID, so the order never changes between runs.
+
+### Reason line
+
+`RankedPlace.fallbackReason` joins the two parts that earned the most, like "9.1/10 · 4 min off route". A missing rating's neutral 15 is never used, since "no rating" isn't a reason to stop. The cards use this line until the on-device AI writes reasons.
+
+### Tuning it
+
+Every number above is in `RankingService.Points`. Change one, then run the tests (Cmd+U). `samplesRankAsExpected` and the arithmetic tests show exactly which expectations moved. `RankingServiceTests` covers each rule, the matching, and the tie order.
 
 ## Persistence: what's stored where
 

@@ -3,16 +3,246 @@
 //  RoadTripAppTests
 //
 
+import CoreLocation
+import MapKit
 import Testing
 @testable import RoadTripApp
 
+// A place with only what ranking reads. `hasFacts: false` means the reviews service had no match.
+private func candidate(_ name: String, detour: Int? = 5, milesAhead: Double = 10,
+                       rating: Double? = nil, categories: [String] = [],
+                       isOpenNow: Bool? = true, hasDriveThru: Bool? = nil,
+                       hasFacts: Bool = true) -> Recommendation {
+    Recommendation(
+        place: Place(id: name, name: name, category: .restaurant,
+                     coordinate: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)),
+        routeFit: detour.map { RouteFit(detourMinutes: $0, milesAhead: milesAhead) },
+        facts: hasFacts ? PlaceFacts(foursquareID: "fsq-\(name)", rating: rating, isOpenNow: isOpenNow,
+                                     hasDriveThru: hasDriveThru, categories: categories) : nil)
+}
+
+private func alongRoute(maxDetour: Int = 10, mustHaves: [MustHave] = [], preferences: [String] = []) -> SearchIntent {
+    SearchIntent(query: "food", category: nil, scope: .alongRoute(maxDetourMinutes: maxDetour, avoidTolls: false),
+                 preferences: preferences, mustHaves: mustHaves)
+}
+
+private let nearHere = SearchIntent(
+    query: "food", category: nil,
+    scope: .near(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0),
+                                    latitudinalMeters: 5000, longitudinalMeters: 5000)),
+    preferences: [])
+
+private func rank(_ candidates: [Recommendation], _ intent: SearchIntent = alongRoute(),
+                  settings: UserSettings = UserSettings(), feedback: [PlaceFeedback] = []) -> [RankedPlace] {
+    RankingService().rank(candidates, intent: intent, settings: settings, feedback: feedback)
+}
+
+// All of a place's points of one kind (taste can have two parts).
+private func points(_ place: RankedPlace?, _ kind: ScorePart.Kind) -> Double {
+    place?.parts.filter { $0.kind == kind }.reduce(0) { $0 + $1.points } ?? 0
+}
+
+private func isClose(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.0001 } ?? false }
+
 struct RankingServiceTests {
-    // Replaced by real scoring tests when ranking lands.
-    @Test func placeholderKeepsOrderAndCount() {
-        let intent = SearchIntent(query: "coffee", category: .coffee,
-                                  scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: false), preferences: [])
-        let ranked = RankingService().rank(Recommendation.samples, intent: intent,
-                                           settings: UserSettings(), feedback: PlaceFeedback.samples)
-        #expect(ranked.map(\.id) == Recommendation.samples.map(\.id))
+    // MARK: Matching
+
+    @Test func wordsFoldCaseAccentsAndPunctuation() {
+        #expect(RankingService.words("Chick-fil-A – Eastgate") == ["chick", "fil", "a", "eastgate"])
+        #expect(RankingService.words("McDonald’s Café") == ["mcdonalds", "cafe"])
+        #expect(RankingService.words(" – ").isEmpty)
+    }
+
+    @Test func chainNameDropsTheLocation() {
+        #expect(RankingService.chainName("Chick-fil-A – Eastgate") == "chick fil a")
+        #expect(RankingService.chainName("Shell - East Franklin") == "shell")
+        #expect(RankingService.chainName("Chick-fil-A") == "chick fil a")
+        #expect(RankingService.chainName("Time-Out") == "time out")
+    }
+
+    // MARK: Rule 1: removed
+
+    @Test func neverReturnsAPlaceOverTheDetourLimit() {
+        let ranked = rank([candidate("A", detour: 0), candidate("B", detour: 9), candidate("C", detour: 10),
+                           candidate("D", detour: 11), candidate("E", detour: 45)],
+                          alongRoute(maxDetour: 10))
+        #expect(Set(ranked.map(\.id)) == ["A", "B", "C"])
+        #expect(ranked.allSatisfy { ($0.recommendation.routeFit?.detourMinutes ?? 0) <= 10 })
+    }
+
+    @Test func anExplicitNoOnAMustHaveIsRemoved() {
+        let ranked = rank([candidate("No", hasDriveThru: false), candidate("Yes", hasDriveThru: true)],
+                          alongRoute(mustHaves: [.driveThru]))
+        #expect(ranked.map(\.id) == ["Yes"])
+    }
+
+    @Test func closedNowIsRemovedEvenWithoutAnOpenNowMustHave() {
+        let ranked = rank([candidate("Closed", isOpenNow: false), candidate("Unknown hours", isOpenNow: nil)])
+        #expect(ranked.map(\.id) == ["Unknown hours"])
+    }
+
+    @Test func avoidWordsRemoveByNameOrCategoryButNotBySubstring() {
+        let ranked = rank([candidate("Starbucks – Franklin St"),
+                           candidate("Joe's", categories: ["Coffee Shop"]),
+                           candidate("Starlight Diner", categories: ["Diner"])],
+                          settings: UserSettings(avoid: ["Starbucks", "coffee shop", "Star"]))
+        #expect(ranked.map(\.id) == ["Starlight Diner"])
+    }
+
+    @Test func aThumbsDownRemovesOnlyThatPlace() {
+        let disliked = candidate("Waffle Stop – Exit 12")
+        let ranked = rank([disliked, candidate("Waffle Stop – Exit 40")],
+                          feedback: [PlaceFeedback(place: disliked.place, liked: false)])
+        #expect(ranked.map(\.id) == ["Waffle Stop – Exit 40"])
+    }
+
+    // MARK: Rule 2: points
+
+    @Test func ratingAndDetourAreLinear() {
+        let place = rank([candidate("A", detour: 6, rating: 9.0)], alongRoute(maxDetour: 10)).first
+        #expect(isClose(points(place, .rating), 27))
+        #expect(isClose(points(place, .detour), 10))
+        #expect(isClose(place?.score, 37))
+        #expect(place?.parts.map(\.detail) == ["9.0/10", "6 min"])
+    }
+
+    @Test func zeroMinutesGetsFullDetourPointsAndTheLimitGetsNone() {
+        let ranked = rank([candidate("On route", detour: 0), candidate("At limit", detour: 10)], alongRoute(maxDetour: 10))
+        #expect(points(ranked.first { $0.id == "On route" }, .detour) == 25)
+        #expect(points(ranked.first { $0.id == "At limit" }, .detour) == 0)
+    }
+
+    @Test func aMissingRatingScoresANeutral15() {
+        let ranked = rank([candidate("No rating", detour: nil), candidate("No facts", detour: nil, hasFacts: false)],
+                          nearHere)
+        #expect(ranked.count == 2)
+        for place in ranked {
+            #expect(points(place, .rating) == 15)
+            #expect(place.parts.first?.detail == "no rating")
+        }
+    }
+
+    @Test func aNearSearchHasNoDetourPartAndTiesGoByID() {
+        let ranked = rank([candidate("B", detour: nil, rating: 8), candidate("A", detour: nil, rating: 8)], nearHere)
+        #expect(ranked.map(\.id) == ["A", "B"])
+        #expect(ranked.allSatisfy { place in !place.parts.contains { $0.kind == .detour } })
+        #expect(isClose(ranked.first?.score, 24))
+    }
+
+    @Test func anUnconfirmedMustHaveLosesTenPoints() {
+        let intent = alongRoute(mustHaves: [.driveThru])
+        let confirmed = rank([candidate("A", rating: 9, hasDriveThru: true)], intent).first
+        let unconfirmed = rank([candidate("A", rating: 9, hasDriveThru: nil)], intent).first
+        #expect(isClose((confirmed?.score ?? 0) - (unconfirmed?.score ?? 0), 10))
+        #expect(unconfirmed?.parts.last == ScorePart(kind: .unconfirmed, points: -10, detail: "Drive-thru"))
+    }
+
+    @Test func noFactsLeavesEveryMustHaveUnconfirmedOnce() {
+        let place = rank([candidate("A", hasFacts: false)], alongRoute(mustHaves: [.openNow, .driveThru, .openNow])).first
+        #expect(place?.parts.filter { $0.kind == .unconfirmed }.map(\.detail) == ["Drive-thru", "Open now"])
+    }
+
+    @Test func aFavoriteMatchesByNameAndCategoryButNotBySubstring() {
+        let ranked = rank([candidate("Thai Palace"),
+                           candidate("Bangkok Garden", categories: ["Thai Restaurant"]),
+                           candidate("Thailand Tires", categories: ["Auto Shop"])],
+                          settings: UserSettings(favorites: ["thai"]))
+        let taste = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, points($0, .taste)) })
+        #expect(taste == ["Thai Palace": 10, "Bangkok Garden": 10, "Thailand Tires": 0])
+    }
+
+    @Test func matchingIgnoresCaseAccentsAndPunctuation() {
+        let ranked = rank([candidate("Café Luna"), candidate("Chick-fil-A – Eastgate"), candidate("McDonald's")],
+                          settings: UserSettings(favorites: ["CAFE", "chick fil a", "McDonalds"]))
+        #expect(ranked.count == 3)
+        #expect(ranked.allSatisfy { points($0, .taste) == 10 })
+    }
+
+    @Test func preferencesMatchLikeFavoritesAndAddUp() {
+        let place = rank([candidate("Smoky Pig", categories: ["BBQ Joint"])],
+                         alongRoute(preferences: ["date night", "bbq"]),
+                         settings: UserSettings(favorites: ["BBQ"])).first
+        #expect(place?.parts.filter { $0.kind == .taste } == [
+            ScorePart(kind: .taste, points: 10, detail: "BBQ"),
+            ScorePart(kind: .taste, points: 10, detail: "bbq")])
+    }
+
+    @Test func aThumbsUpGives15HereAnd5AtTheChainsOtherLocations() {
+        let eastgate = Recommendation.samples[3]   // 👍 in PlaceFeedback.samples
+        let ranked = rank([eastgate, candidate("Chick-fil-A – Hillsborough"), candidate("Chick-fil-A"),
+                           candidate("Chick-n-Go")],
+                          feedback: PlaceFeedback.samples)
+        let history = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, points($0, .history)) })
+        #expect(history == [eastgate.id: 15, "Chick-fil-A – Hillsborough": 5, "Chick-fil-A": 5, "Chick-n-Go": 0])
+    }
+
+    @Test func aVisitWithoutThumbsAddsNothing() {
+        let timeOut = Recommendation.samples[1]    // visited, no thumbs, in PlaceFeedback.samples
+        let place = rank([timeOut], feedback: PlaceFeedback.samples).first
+        #expect(place?.parts.contains { $0.kind == .history } == false)
+    }
+
+    @Test func scoresStayBetween0And100() {
+        let best = candidate("Best BBQ", detour: 0, rating: 10, categories: ["BBQ Joint"], hasDriveThru: true)
+        let ranked = rank([best,
+                           candidate("Worst", detour: 10, rating: 0, isOpenNow: nil),
+                           candidate("Bad data", rating: 14)],
+                          alongRoute(mustHaves: [.driveThru, .openNow], preferences: ["bbq"]),
+                          settings: UserSettings(favorites: ["Best"]),
+                          feedback: [PlaceFeedback(place: best.place, liked: true)])
+        #expect(ranked.allSatisfy { (0...100).contains($0.score) })
+        #expect(ranked.first { $0.id == "Best BBQ" }?.score == 90)   // the most the table allows today
+        #expect(ranked.first { $0.id == "Worst" }?.score == 0)      // -20 before clamping
+        #expect(points(ranked.first { $0.id == "Bad data" }, .rating) == 30)
+    }
+
+    // MARK: Rule 3: order
+
+    @Test func sortsByScoreThenMilesAheadThenID() {
+        let ranked = rank([candidate("Far", milesAhead: 20, rating: 8),
+                           candidate("B", milesAhead: 5, rating: 8),
+                           candidate("A", milesAhead: 5, rating: 8),
+                           candidate("Best", milesAhead: 40, rating: 9)])
+        #expect(ranked.map(\.id) == ["Best", "A", "B", "Far"])
+    }
+
+    @Test func theSameInputGivesTheSameOrderEveryRun() {
+        let candidates = [candidate("C", milesAhead: 5, rating: 8), candidate("A", milesAhead: 5, rating: 8),
+                          candidate("B", milesAhead: 5, rating: 8), candidate("D", milesAhead: 2, rating: 8),
+                          candidate("E", detour: nil, rating: 8), candidate("F", detour: 3, rating: 7)]
+        let expected = ["F", "D", "A", "B", "C", "E"]
+        let reorderings = [candidates, candidates.reversed(),
+                           Array(candidates[2...] + candidates[..<2]), Array(candidates[4...] + candidates[..<4])]
+        for input in reorderings {
+            #expect(rank(input).map(\.id) == expected)
+        }
+    }
+
+    @Test func samplesRankAsExpected() {
+        // Chick-fil-A: 9.1 (27.3) + 4 min (15) + thumbs up (15) = 57.3
+        // Time-Out: 8.6 (25.8) + 2 min (20) = 45.8, visited without thumbs
+        // Shell: no rating (15) + 3 min (17.5) = 32.5
+        // Starbucks: closed now and a thumbs down, so removed
+        let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
+        #expect(ranked.map(\.recommendation.place.name) == ["Chick-fil-A – Eastgate", "Time-Out", "Shell – East Franklin"])
+        #expect(ranked.map { ($0.score * 10).rounded() / 10 } == [57.3, 45.8, 32.5])
+    }
+
+    // MARK: Fallback reason
+
+    @Test func fallbackReasonUsesTheTopTwoParts() {
+        let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
+        let reasons = Dictionary(uniqueKeysWithValues: ranked.map { ($0.recommendation.place.name, $0.fallbackReason ?? "") })
+        #expect(reasons["Chick-fil-A – Eastgate"] == "9.1/10 · 4 min off route")   // detour ties thumbs up at 15; listed first wins
+        #expect(reasons["Time-Out"] == "8.6/10 · 2 min off route")
+        #expect(reasons["Shell – East Franklin"] == "3 min off route")             // "no rating" is never a reason
+    }
+
+    @Test func fallbackReasonSaysOnYourRouteAndSkipsZeroAndNegativeParts() {
+        let onRoute = rank([candidate("Smoky Pig", detour: 0, categories: ["BBQ Joint"])],
+                           settings: UserSettings(favorites: ["BBQ"])).first
+        #expect(onRoute?.fallbackReason == "on your route · BBQ")
+        let nothing = rank([candidate("A", detour: 10)], alongRoute(mustHaves: [.driveThru])).first
+        #expect(nothing?.fallbackReason == nil)
     }
 }
