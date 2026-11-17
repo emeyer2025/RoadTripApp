@@ -20,6 +20,25 @@ struct RankedPlace: Identifiable {
     let parts: [ScorePart]
 
     var id: Place.ID { recommendation.id }
+
+    // "9.1/10 · 4 min off route": the two parts that earned the most, for the reason line until
+    // on-device AI writes reasons. A missing rating's neutral 15 is left out; it isn't a reason to stop.
+    var fallbackReason: String? {
+        let reasons = parts.enumerated()
+            .filter { $0.element.points > 0 && !($0.element.kind == .rating && recommendation.facts?.rating == nil) }
+            .sorted { $0.element.points != $1.element.points ? $0.element.points > $1.element.points : $0.offset < $1.offset }
+            .prefix(2)
+            .map(\.element.phrase)
+        return reasons.isEmpty ? nil : reasons.joined(separator: " · ")
+    }
+}
+
+private extension ScorePart {
+    // How a part reads inside a reason line.
+    var phrase: String {
+        guard kind == .detour else { return detail }
+        return detail == "0 min" ? "on your route" : "\(detail) off route"
+    }
 }
 
 // Orders search results by points. Plain Swift, not AI, so the same input always ranks the same way.

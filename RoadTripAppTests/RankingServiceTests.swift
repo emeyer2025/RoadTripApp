@@ -227,4 +227,22 @@ struct RankingServiceTests {
         #expect(ranked.map(\.recommendation.place.name) == ["Chick-fil-A – Eastgate", "Time-Out", "Shell – East Franklin"])
         #expect(ranked.map { ($0.score * 10).rounded() / 10 } == [57.3, 45.8, 32.5])
     }
+
+    // MARK: Fallback reason
+
+    @Test func fallbackReasonUsesTheTopTwoParts() {
+        let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
+        let reasons = Dictionary(uniqueKeysWithValues: ranked.map { ($0.recommendation.place.name, $0.fallbackReason ?? "") })
+        #expect(reasons["Chick-fil-A – Eastgate"] == "9.1/10 · 4 min off route")   // detour ties thumbs up at 15; listed first wins
+        #expect(reasons["Time-Out"] == "8.6/10 · 2 min off route")
+        #expect(reasons["Shell – East Franklin"] == "3 min off route")             // "no rating" is never a reason
+    }
+
+    @Test func fallbackReasonSaysOnYourRouteAndSkipsZeroAndNegativeParts() {
+        let onRoute = rank([candidate("Smoky Pig", detour: 0, categories: ["BBQ Joint"])],
+                           settings: UserSettings(favorites: ["BBQ"])).first
+        #expect(onRoute?.fallbackReason == "on your route · BBQ")
+        let nothing = rank([candidate("A", detour: 10)], alongRoute(mustHaves: [.driveThru])).first
+        #expect(nothing?.fallbackReason == nil)
+    }
 }
