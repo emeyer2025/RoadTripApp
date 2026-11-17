@@ -36,11 +36,11 @@ An iOS app (SwiftUI + MapKit, iOS 18.5+) that finds food, gas, and coffee along 
 ## Backend rules
 
 - **Schema changes go in a new file** in `supabase/migrations/`, named with a later timestamp. Never edit a migration that has already run.
-- Migrations are applied by pasting them into the Supabase dashboard's **SQL Editor**. There's no CLI setup, so a person on the team has to run them.
+- Migrations are applied with the **Supabase CLI**: `supabase db push --remote --dry-run` to see what would run, then `supabase db push --remote`. Each person runs `supabase login` and `supabase link --project-ref <ref>` once (the ref is the subdomain in `Secrets.swift`'s URL). A push changes the live project, so ask the team before running one. The SQL Editor still works for one-off queries.
 - Every new table needs Row Level Security enabled, policies for each command, and explicit `grant`s to `authenticated`. "Automatically expose new tables" is off on purpose, and signed-out (`anon`) requests should get nothing.
 - Put validation in the database with `check` constraints.
 - After any backend change, update and run both test suites:
-  - `supabase/tests/database_tests.sql`, run in the SQL Editor. It cleans up after itself.
+  - `supabase/tests/database_tests.sql`, run with `supabase db query --remote --file supabase/tests/database_tests.sql` or in the SQL Editor. It cleans up after itself.
   - `python3 supabase/tests/api_test.py`, which reads the key from `Secrets.swift` and hits the live project.
 
 ## Testing

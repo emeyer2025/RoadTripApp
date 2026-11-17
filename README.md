@@ -10,7 +10,7 @@ An iOS app (SwiftUI + MapKit) for finding food, gas, and other stops along the w
 
 **What you can do:**
 
-- **Search** with category chips (Gas, Coffee, Fast Food) or by typing anything, with suggestions as you type. Results show as cards and as pins on the map.
+- **Search** with category chips (Gas, Coffee, Fast Food, Restaurant) or by typing anything, with suggestions as you type. Results show as cards and as pins on the map.
 - **Search along your route.** With a trip planned, results come from the next ~60 miles of road and only include stops within your max detour. Each one shows its detour time and how many miles ahead it is, sorted by what's coming up first.
 - **Plan a trip** as one list: a starting point (your location or any place), stops, and a final destination. Reorder or remove any of them. The route goes through every stop and is drawn on the map with drive time for each leg and the total. A plain A-to-B trip is just two rows.
 - **Open a place** to see its address, phone, and website, save it, get **Directions** (starts a trip to it), or **Add to Trip** as a stop. A stop found along the route goes into the leg it sits on. "Directions in Apple Maps" is still there too.
@@ -23,7 +23,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 15, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 16, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -39,11 +39,13 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 9 | Persistence: saved places work offline, and the current trip survives the app closing ([details](#persistence-whats-stored-where)) |
 | Nov 12 | Trip planning like Apple Maps: one ordered list (start, stops, final destination), routing through every stop, a starting point other than your location, and Directions / Add to Trip from any place |
 | Nov 15 | Shared data shapes for AI search and ranking: must-haves on `SearchIntent`, `PlaceFacts` (reviews data), `PlaceFeedback` (visited places), and the `RankingService` interface. Ranking keeps search order for now |
+| Nov 16 | Third migration: visited places with thumbs up or down (`place_feedback`, `record_visit`), Favorites and Avoid word lists on settings, and a Restaurant category separate from Fast Food. Migrations now run through the Supabase CLI ([backend](#backend-supabase)) |
 
 ### Known limitations
 
 - **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill doesn't show.
-- **Every restaurant is labeled Fast Food.** MapKit has one restaurant category, and `fastFood` maps to it. A separate Restaurant category is planned with the next migration.
+- **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
+- **Visits, Favorites, and Avoid are stored but not used yet.** The database and `UserSettings` have them, but there's no screen to edit them and ranking doesn't read them yet.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
 - **Search along a trip covers ~60 miles.** From your location when the trip starts there, or from the trip's start otherwise. Searching a whole long route at once would go over MapKit's rate limit.
@@ -58,8 +60,8 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Drive time on the place screen's Directions button
 - AI search: plain-language requests turned into a `SearchIntent` on the device, points-based ranking in `RankingService`, and a one-line reason for each of the top 3
 - Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
-- Visited places with thumbs up or down, plus Favorites and Avoid lists in Settings
-- A Restaurant category, separate from Fast Food
+- `FeedbackRepository` and a store for visited places, using `record_visit` (the table is ready)
+- A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
 - Trip summary before you leave
@@ -119,9 +121,10 @@ RoadTripApp/
                                UserFacingError, previewEnvironment()
 
 supabase/                      Backend (see "Backend: Supabase" below)
-├── migrations/                The database schema, as SQL
+├── config.toml                Supabase CLI settings (from supabase init)
+├── migrations/                The database schema, as SQL, applied with supabase db push
 ├── seed.sql                   Sample places
-├── tests/                     database_tests.sql (SQL Editor), api_test.py (end-to-end)
+├── tests/                     database_tests.sql (CLI or SQL Editor), api_test.py (end-to-end)
 └── Secrets.swift.example      Template for App/Secrets.swift
 ```
 
@@ -201,7 +204,8 @@ auth.users (managed by Supabase)
    │ 1
    ├──── 1 ─ profiles
    ├──── 1 ─ user_settings
-   └──── * ─ saved_places ─ * ──── 1 ─ places (shared by everyone)
+   ├──── * ─ saved_places ───── * ──── 1 ─ places (shared by everyone)
+   └──── * ─ place_feedback ─── * ──── 1 ─┘
 ```
 
 ### Tables
@@ -221,7 +225,11 @@ Created automatically by a database trigger when someone signs up, so the app ne
 | `user_id` | uuid, primary key | The owner. |
 | `default_max_detour_minutes` | integer | 1–60, default 10. The database rejects anything outside that range. |
 | `avoid_tolls` | boolean | Default off. |
+| `favorites` | text array | Words ranking will boost, like "BBQ" or "Chick-fil-A", matched without case against a place's name and Foursquare categories. Default empty. |
+| `avoid` | text array | Words ranking will push down. Default empty. |
 | `updated_at` | timestamp | Set automatically on every change. |
+
+Each list holds up to 20 words. A word is 1–50 characters with no spaces at either end, can't repeat (ignoring case), and can't be in both lists. The database rejects anything else, so the Settings screen should trim words and move a word between lists instead of copying it.
 
 Also created by the sign-up trigger with default values, so loading settings never finds a missing row. We kept settings separate from `profiles` because they change often and belong to a different screen.
 
@@ -230,7 +238,7 @@ Also created by the sign-up trigger with default values, so loading settings nev
 |---|---|---|
 | `id` | text, primary key | MapKit's place identifier, the same as `Place.id` in the app. |
 | `name` | text | |
-| `category` | text, optional | `gas`, `coffee`, or `fastFood` (matches `PlaceCategory`). Empty for a plain address. Anything else is rejected. |
+| `category` | text, optional | `gas`, `coffee`, `fastFood`, or `restaurant` (matches `PlaceCategory`). `fastFood` is only what the Fast Food chip found; any other restaurant is `restaurant`. Empty for a plain address. Anything else is rejected. |
 | `latitude`, `longitude` | number | Must be valid coordinates. |
 | `address` | text, optional | |
 | `created_at` | timestamp | |
@@ -247,15 +255,28 @@ Places are **shared across all users**. If 50 people save the same Sheetz, it's 
 
 The primary key is `(user_id, place_id)`, so a user can save a place only once. This table links users to places. The place's name and location are stored once in `places`, and each row here only says "this user saved it." Users can only see, pin, and remove their own saved places. After saving, only `is_pinned` can change, so the app can't switch a saved row to a different place. Removing a saved place keeps the place itself, since other users may have saved it too.
 
+**`place_feedback`**: places a user went to, with an optional thumbs up or down. Set up like `saved_places`.
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid | The owner, filled in from the login. |
+| `place_id` | text | The place, from `places`. |
+| `liked` | boolean, optional | `true` = thumbs up, `false` = thumbs down, empty = went there, no thumbs yet. |
+| `visited_at` | timestamp | When the user was there. |
+
+The primary key is `(user_id, place_id)`, so there's one row per place per user. Users can only see, change, and remove their own. Only `liked` and `visited_at` can change, so a visit can't be switched to a different place. The app model is `PlaceFeedback`.
+
 ### Other design choices
 
 - **Saved places instead of saved trips.** Our first schema saved whole trips (`trips`, `trip_waypoints`, `trip_stops`). We switched to saving places, the way Apple Maps does it: you keep a list of places you care about and plan a route from them when you need one. That's one table instead of three, and it works the way Apple Maps users already expect. The second migration (`…_saved_places.sql`) removes the trip tables.
 - **`save_place` database function.** Saving a place writes to two tables: `places` if it's new, then `saved_places`. Doing it in one function call means both happen or neither does. Saving something that's already saved does nothing, so a double tap is harmless. The function runs with the caller's permissions, so the privacy rules still apply.
-- **No gas prices.** The first schema had a "show gas prices" setting, but MapKit doesn't provide gas prices and we have no other source, so the second migration drops it.
+- **`record_visit` database function.** Like `save_place`, it adds the place if it's new and records the visit in one call. Each call sets the visit's thumbs and time to exactly what it's given, so sending the same visit twice (as an offline queue can) ends the same as sending it once. To keep a thumbs, send it again with the visit.
+- **Word rules in functions.** Check constraints can't run queries, so the per-word rules for Favorites and Avoid live in two small functions, `is_valid_word_list` and `word_lists_overlap`. They only return true or false.
+- **No gas prices.** The first schema had a "show gas prices" setting, but MapKit doesn't provide gas prices and we have no other source, so the second migration drops it. The third migration drops it again "if exists", in case the second ran before that line was added. (On our live project it was already gone.)
 - **Validation in the database.** Ranges, allowed categories, and required fields are enforced by the database with `check` constraints, so bad data is rejected even if app code has a bug.
 - **Explicit access.** We turned off Supabase's "automatically expose new tables" setting. Each table is granted to signed-in users on purpose, and signed-out requests can't read anything.
 - **Known tradeoff: shared places.** Because any signed-in user can add a place, and the first copy of a place wins, someone could in theory add a place with a misleading name before anyone else saves it. Place data is public business info, so we accepted this for now. A later fix is to have a server function fetch place details from Apple instead of trusting the app.
 - **The schema lives in the repo** as files in `supabase/migrations/`, applied in order, so anyone can rebuild the database from scratch and changes show up in code review.
+- **Migrations run through the Supabase CLI.** The first two were pasted into the SQL Editor, so when we set up the CLI (Nov 16) we marked them as already applied with `supabase migration repair`. Now `supabase db push --remote` applies only files the project hasn't run yet.
 
 ### Testing
 
@@ -263,38 +284,47 @@ We tested the backend three ways.
 
 **1. Local test database (before touching the real project).** For the first version of the schema (saved trips), we ran the migration, seed, and tests on a throwaway local Postgres database, with a small stand-in for Supabase's login system. To check the tests can actually catch problems, we deliberately broke the security rules (turned off Row Level Security on `trips`, let anyone read settings, let anyone add waypoints). The tests failed each time with the right message ("user B can see 2 of user A's trips"), then passed again once the rules were restored.
 
-**2. `supabase/tests/database_tests.sql`: in the Supabase SQL Editor.** It creates two throwaway users, acts as each one the same way the app's requests do, and runs 12 checks:
+**2. `supabase/tests/database_tests.sql`: on the live project.** Run it with `supabase db query --remote --file supabase/tests/database_tests.sql`, or paste it into the SQL Editor. It creates two throwaway users, acts as each one the same way the app's requests do, and runs 19 checks:
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Sign-up creates a profile and default settings | ✅ |
+| 1 | Sign-up creates a profile and default settings, with empty Favorites and Avoid | ✅ |
 | 2 | `save_place` adds the place and saves it for the caller | ✅ |
 | 3 | Saving the same place twice keeps one row | ✅ |
 | 4 | A saved place can be pinned, and nothing else about it can change | ✅ |
 | 5 | Invalid detour, category, and coordinates are rejected; valid settings save | ✅ |
-| 6 | User B can't read user A's saved places, settings, or profile | ✅ |
-| 7 | User B can't pin, remove, or add to user A's saved places, or change their settings | ✅ |
-| 8 | A place saved by two users is stored once | ✅ |
-| 9 | Signed-out requests can't read saved places or places, or save a place | ✅ |
-| 10 | User A's data is unchanged after user B's attempts | ✅ |
-| 11 | Removing a saved place keeps the place and other users' saves | ✅ |
-| 12 | Deleting a user deletes their profile, settings, and saved places | ✅ |
+| 6 | `restaurant` is an allowed category (`pizza` is still rejected) | ✅ |
+| 7 | Favorites and Avoid save, up to 20 words of up to 50 characters | ✅ |
+| 8 | Lists over 20, or with blank, padded, too-long, null, repeated, or shared words, are rejected | ✅ |
+| 9 | `record_visit` adds the place and records a visit with no thumbs | ✅ |
+| 10 | `liked` can be true, false, or empty, with one row per place | ✅ |
+| 11 | A visit's thumbs and time can change, and nothing else about it can | ✅ |
+| 12 | User B can't read user A's saved places, visits, settings, or profile | ✅ |
+| 13 | User B can't change or add to user A's saved places, visits, or settings | ✅ |
+| 14 | A place saved or visited by two users is stored once, and each has their own thumbs | ✅ |
+| 15 | Signed-out requests can't read saved places, visits, places, or settings, or write any | ✅ |
+| 16 | User A's data is unchanged after user B's attempts | ✅ |
+| 17 | Removing a saved place or visit keeps the place and other users' rows | ✅ |
+| 18 | Deleting a user deletes their profile, settings, saved places, and visits | ✅ |
+| 19 | `user_settings` no longer has `show_gas_prices` | ✅ |
 
-**Result on our live Supabase project: 12/12 passed.**
+**Result on our live Supabase project (Nov 16): 19/19 passed.**
 
 It cleans up after itself, and if any check fails, nothing it created is kept.
 
-**3. `supabase/tests/api_test.py`: end to end over the internet.** This signs in two real anonymous users through Supabase's API and does what the app does: save places, load them, pin one, update settings, and try to read or change the other user's data. It also checks that signed-out requests are refused. Run it with `python3 supabase/tests/api_test.py`.
+**3. `supabase/tests/api_test.py`: end to end over the internet.** This signs in two real anonymous users through Supabase's API and does what the app does: save places, load them, pin one, update settings, record visits, and try to read or change the other user's data. It also checks that signed-out requests are refused. Run it with `python3 supabase/tests/api_test.py`.
 
-**Result on our live Supabase project: 24/24 passed.** The checks cover:
+**Result on our live Supabase project (Nov 16): 52/52 passed.** The checks cover:
 
-- **Sign-up:** two anonymous users sign in, and each gets a profile and default settings automatically.
+- **Sign-up:** two anonymous users sign in, and each gets a profile and default settings (with empty Favorites and Avoid) automatically.
 - **Normal use:** user A saves two places, loads them back with each place's details, saves one again (still two rows), pins one, and changes their settings.
-- **Bad data:** a 0-minute detour, an unknown category, a latitude of 95, and switching a saved row to a different place are all rejected.
-- **Privacy:** user B gets nothing back when reading user A's saved places or settings. User B's attempts to unpin or remove user A's saved places, or save a place in user A's name, all fail, and user A's saved places are unchanged afterward.
-- **Shared places:** user B saves the place user A added, and it's still stored once.
-- **Signed out:** requests with no login are refused for `saved_places`, `places`, and `user_settings`, and can't call `save_place`.
-- **Cleanup:** removing a saved place keeps the place itself.
+- **Favorites and Avoid:** user A saves both lists and reads them back; 20 words are allowed.
+- **Visits:** user A records two visits with `record_visit` (one a new restaurant, with a given visit time), sets the thumbs to up, down, and none again (still one row), and gives a thumbs up directly.
+- **Bad data:** a 0-minute detour, an unknown category, a latitude of 95, and switching a saved row or visit to a different place are all rejected. So are Favorites with 21 words, an empty, blank, padded, 51-character, or null word, a repeated word, or a word that's in Avoid, and an Avoid list of 21 words.
+- **Privacy:** user B gets nothing back when reading user A's saved places, visits, or settings. User B's attempts to unpin or remove user A's saved places, change or remove their visits, change their Favorites, or save a place or visit in user A's name all fail, and user A's data is unchanged afterward.
+- **Shared places:** user B saves the place user A added, and it's still stored once. User B records their own visit with a thumbs down.
+- **Signed out:** requests with no login are refused for `saved_places`, `places`, `user_settings`, and `place_feedback`, and can't call `save_place` or `record_visit`.
+- **Cleanup:** removing a saved place or a visit keeps the place itself.
 
 **4. Looking at the database.** After running the API test with `KEEP_DATA=1`, we checked each table in the dashboard's **Table Editor**:
 
@@ -308,7 +338,7 @@ It cleans up after itself, and if any check fails, nothing it created is kept.
 1. Ask for an invite to the Supabase organization.
 2. Copy `supabase/Secrets.swift.example` to `RoadTripApp/App/Secrets.swift` and fill in the URL and publishable key (Project Settings → API Keys). Get the values from the group chat. **Never use the Secret / `service_role` key.**
 3. Open the project in Xcode. It downloads the `supabase-swift` package automatically.
-4. **Changing the schema?** Add a new file in `supabase/migrations/` (don't edit the old one), run it in the SQL Editor, and update `database_tests.sql`.
+4. **Changing the schema?** Install the Supabase CLI (`brew install supabase/tap/supabase`), then run `supabase login` and `supabase link --project-ref <ref>` once. The ref is the subdomain in your `Secrets.swift` URL. Add a new file in `supabase/migrations/` (don't edit an old one), check it with `supabase db push --remote --dry-run`, apply it with `supabase db push --remote`, and update and run both test suites. Tell the team before pushing, since it changes the live project.
 
 ## Real data, loading, and errors
 

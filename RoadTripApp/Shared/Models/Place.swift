@@ -61,7 +61,8 @@ extension Place: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(id: values.decode(String.self, forKey: .id),
                       name: values.decode(String.self, forKey: .name),
-                      category: values.decodeIfPresent(PlaceCategory.self, forKey: .category),
+                      // A category this build doesn't know (added by a newer one) reads as none, so the rest still loads.
+                      category: values.decodeIfPresent(String.self, forKey: .category).flatMap(PlaceCategory.init(rawValue:)),
                       coordinate: CLLocationCoordinate2D(latitude: values.decode(Double.self, forKey: .latitude),
                                                          longitude: values.decode(Double.self, forKey: .longitude)),
                       address: values.decodeIfPresent(String.self, forKey: .address),

@@ -599,6 +599,16 @@ struct SettingsStoreTests {
         #expect(store.isReady)
         #expect(store.settings == cached)
     }
+
+    // A copy cached before favorites and avoid existed must still load, or offline settings reset to the defaults.
+    @Test func copyFromBeforeFavoritesStillLoads() {
+        let defaults = emptyDefaults()
+        defaults.set(Data(#"{"default_max_detour_minutes": 25, "avoid_tolls": true}"#.utf8), forKey: "cachedUserSettings")
+
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.isReady)
+        #expect(store.settings.defaultMaxDetourMinutes == 25)
+    }
 }
 
 @MainActor
