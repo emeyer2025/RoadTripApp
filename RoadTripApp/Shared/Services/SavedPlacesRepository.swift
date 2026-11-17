@@ -64,10 +64,6 @@ protocol SavedPlacesBackend {
 
 extension SavedPlacesRepository: SavedPlacesBackend {}
 
-// The database turned a change down because it broke one of the schema's rules.
-// Unlike a lost connection, sending it again would fail the same way.
-struct RefusedByDatabase: Error {}
-
 // MARK: - Database records
 
 // These mirror the tables in supabase/migrations. They stay private to this file;
