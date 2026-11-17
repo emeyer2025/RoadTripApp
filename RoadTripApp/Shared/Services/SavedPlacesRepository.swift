@@ -5,7 +5,6 @@
 //  Created by Nikhil Budamagunta on 10/26/26.
 //
 
-import CoreLocation
 import Foundation
 import Supabase
 
@@ -66,34 +65,8 @@ extension SavedPlacesRepository: SavedPlacesBackend {}
 
 // MARK: - Database records
 
-// These mirror the tables in supabase/migrations. They stay private to this file;
-// the rest of the app only sees SavedPlace and Place.
-
-private struct PlaceRecord: Codable {
-    let id: String
-    let name: String
-    let category: String?
-    let latitude: Double
-    let longitude: Double
-    let address: String?
-
-    init(_ place: Place) {
-        id = place.id
-        name = place.name
-        category = place.category?.rawValue
-        latitude = place.coordinate.latitude
-        longitude = place.coordinate.longitude
-        address = place.address
-    }
-
-    var place: Place {
-        Place(id: id,
-              name: name,
-              category: category.flatMap(PlaceCategory.init(rawValue:)),
-              coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-              address: address)
-    }
-}
+// Mirrors saved_places in supabase/migrations. It stays private to this file;
+// the rest of the app only sees SavedPlace. PlaceRecord is in its own file.
 
 private struct SavedPlaceRecord: Decodable {
     let isPinned: Bool
