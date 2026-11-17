@@ -12,13 +12,21 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
     case gas
     case coffee
     case fastFood
+    case restaurant
 
     var id: Self { self }
 
-    // The reverse of `poiCategories`. Nil for kinds of places we don't have a category for.
+    // What MapKit calls a place, as one of ours. Nil for kinds we don't have a category for.
+    // Written out instead of reversing `poiCategories`, because Fast Food and Restaurant both search
+    // MapKit's restaurants. A restaurant result is a Restaurant; only the Fast Food chip labels
+    // places Fast Food, by passing its category to `Place(mapItem:category:)`.
     init?(poi: MKPointOfInterestCategory) {
-        guard let match = Self.allCases.first(where: { $0.poiCategories.contains(poi) }) else { return nil }
-        self = match
+        switch poi {
+        case .gasStation: self = .gas
+        case .cafe: self = .coffee
+        case .restaurant: self = .restaurant
+        default: return nil
+        }
     }
 
     var displayName: String {
@@ -26,6 +34,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
         case .gas: return "Gas"
         case .coffee: return "Coffee"
         case .fastFood: return "Fast Food"
+        case .restaurant: return "Restaurant"
         }
     }
 
@@ -33,15 +42,18 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .gas: return "fuelpump.fill"
         case .coffee: return "cup.and.saucer.fill"
-        case .fastFood: return "fork.knife"
+        case .fastFood: return "takeoutbag.and.cup.and.straw.fill"
+        case .restaurant: return "fork.knife"
         }
     }
 
+    // Not green or red: those are the Open and Closed pills, and red is also a plain address's pin.
     var color: Color {
         switch self {
         case .gas: return .blue
         case .coffee: return .brown
         case .fastFood: return .orange
+        case .restaurant: return .purple
         }
     }
 
@@ -50,6 +62,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
         case .gas: return "gas station"
         case .coffee: return "coffee"
         case .fastFood: return "fast food"
+        case .restaurant: return "restaurant"
         }
     }
 
@@ -58,6 +71,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Codable {
         case .gas: return [.gasStation]
         case .coffee: return [.cafe]
         case .fastFood: return [.restaurant]
+        case .restaurant: return [.restaurant]
         }
     }
 }
