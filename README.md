@@ -41,12 +41,13 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 15 | Shared data shapes for AI search and ranking: must-haves on `SearchIntent`, `PlaceFacts` (reviews data), `PlaceFeedback` (visited places), and the `RankingService` interface. Ranking keeps search order for now |
 | Nov 16 | Third migration: visited places with thumbs up or down (`place_feedback`, `record_visit`), Favorites and Avoid word lists on settings, and a Restaurant category separate from Fast Food. Migrations now run through the Supabase CLI ([backend](#backend-supabase)) |
 | Nov 17 | Offline sync pulled out of `SavedPlacesStore` into `SyncedList`, a generic type any store can use. No change to what the app does ([details](#persistence-whats-stored-where)) |
+| Nov 17 | Visited places in the app: `FeedbackRepository` (through `record_visit`) and `FeedbackStore`, which works offline like saved places. No screen uses it yet ([details](#persistence-whats-stored-where)) |
 
 ### Known limitations
 
 - **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill doesn't show.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
-- **Visits, Favorites, and Avoid are stored but not used yet.** The database and `UserSettings` have them, but there's no screen to edit them and ranking doesn't read them yet.
+- **Visits, Favorites, and Avoid are stored but not used yet.** `FeedbackStore` loads and syncs visits, but there's no Been here? control or Visited list yet. Favorites and Avoid are on `UserSettings` with no Settings section to edit them. Ranking doesn't read any of them yet.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
 - **Search along a trip covers ~60 miles.** From your location when the trip starts there, or from the trip's start otherwise. Searching a whole long route at once would go over MapKit's rate limit.
@@ -61,7 +62,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Drive time on the place screen's Directions button
 - AI search: plain-language requests turned into a `SearchIntent` on the device, points-based ranking in `RankingService`, and a one-line reason for each of the top 3
 - Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
-- `FeedbackRepository` and a store for visited places, using `record_visit` (the table is ready) and `SyncedList` for offline sync
+- A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
@@ -117,7 +118,8 @@ RoadTripApp/
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
-    │                          SettingsStore, SyncedList, RefusedByDatabase
+    │                          SettingsStore, SyncedList, RefusedByDatabase,
+    │                          FeedbackRepository, FeedbackStore, PlaceRecord
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
                                UserFacingError, previewEnvironment()
 
@@ -194,7 +196,7 @@ Our data is relational, so a relational database fits it best. Supabase gives us
 ### How the app talks to it
 
 - **Login:** the app signs in **anonymously** the first time it opens (`SupabaseService.ensureSignedIn()`). Every user gets a real account ID with no sign-up screen, so all the privacy rules work. The session is saved in the Keychain, so it's the same user next launch. Upgrading to Sign in with Apple later keeps the same ID.
-- **Reading and writing:** `SavedPlacesRepository` and `SettingsRepository` in `Shared/Services/` are the only files that talk to Supabase. ViewModels and `SavedPlacesStore` call them; views never do.
+- **Reading and writing:** `SavedPlacesRepository`, `SettingsRepository`, and `FeedbackRepository` in `Shared/Services/` are the only files that talk to Supabase. ViewModels and the stores (`SavedPlacesStore`, `SettingsStore`, `FeedbackStore`) call them; views never do. `PlaceRecord` is the shared shape of a `places` row.
 - **API style: REST.** The app uses Supabase's auto-generated REST API through the official Swift SDK. We compared it with GraphQL and stayed with REST. GraphQL's biggest advantage is getting nested data in one request, and our REST query already gets a user's saved places, with each place's details, in one call. The SDK supports REST directly, while GraphQL would add another library or hand-written requests. Most of the app's data also comes from MapKit, so GraphQL would only affect saved places and settings.
 - **Key:** the app uses the project's *publishable* key, which is safe to ship in an app because Row Level Security protects the data. It still lives in the git-ignored `App/Secrets.swift`, not in the repo.
 
@@ -386,16 +388,17 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 |---|---|---|
 | Login session | Keychain (Supabase SDK) | It's a credential. The Keychain is encrypted, and the same anonymous user comes back next launch. |
 | Saved places | Supabase, plus a JSON file on the phone | Supabase keeps them if the app is reinstalled. The phone's copy shows instantly and works with no signal. |
-| Changes waiting to sync | Same JSON file | A place saved in a dead zone shouldn't be lost if the app closes before signal returns. |
+| Visits (thumbs up or down) | Supabase, plus a JSON file on the phone | Same reasons as saved places. Recorded in a dead zone, a visit keeps the time you tapped, not the time it synced. |
+| Changes waiting to sync | Same JSON file as their list | A place saved in a dead zone shouldn't be lost if the app closes before signal returns. |
 | Settings | Supabase, plus UserDefaults | A few small values, which is what UserDefaults is for. |
 | Current trip | JSON file on the phone only | The ordered items, start included, each with its own ID. Survives the app closing mid-drive. Offered back with a "Resume Trip" row instead of loading on its own, like Apple Maps, so an old trip never takes over the map. Never uploaded, since trips aren't saved to accounts. |
 | Search results, routes, phone numbers | Memory only | They go out of date quickly, and MapKit gets them again in about a second. |
 
-The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `TripSession` uses one directly. The sync cycle below lives once in `SyncedList` (`Shared/Services/`), a generic type that keeps its own `LocalFile`. `SavedPlacesStore` holds a `SyncedList` and passes calls through to it, and the visited-places store will use one too. Each store passes in its file name, its offline message, how to fetch its list, and how to send one change.
+The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `TripSession` uses one directly. The sync cycle below lives once in `SyncedList` (`Shared/Services/`), a generic type that keeps its own `LocalFile`. `SavedPlacesStore` holds a `SyncedList` and passes calls through to it, and so does `FeedbackStore`. Each store passes in its file name, its offline message, how to fetch its list, and how to send one change.
 
 ### Approach: offline-first screens, Supabase decides
 
-Road trips go through dead zones, so the screen never waits on the network. Saved places work like this:
+Road trips go through dead zones, so the screen never waits on the network. Saved places and visits work like this:
 
 1. **Launch:** the phone's copy shows right away. Supabase's list replaces it when it arrives.
 2. **Change:** shows immediately, is written to the file in a list of waiting changes, then sent.
@@ -418,7 +421,7 @@ We first planned to load the saved trip automatically at launch. That would brin
 
 ### Why sending a change twice is safe
 
-If the app closes after Supabase accepts a change but before the change leaves the list, it's sent again next launch. That's harmless: `save_place` skips places already saved, removing a missing row does nothing, and a pin is set to a value rather than flipped.
+If the app closes after Supabase accepts a change but before the change leaves the list, it's sent again next launch. That's harmless: `save_place` skips places already saved, removing a missing row does nothing, and a pin is set to a value rather than flipped. A visit is sent whole through `record_visit`, which sets the thumbs and time to exactly what's sent, so sending it again changes nothing. That's also why marking a place visited again sends its thumbs along with it.
 
 ### Conflicts
 
@@ -443,6 +446,9 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 - A change the database refuses is dropped, not retried.
 - A saved-places file from before `SyncedList` (list under `places`) still loads and sends its waiting changes.
 - Views see saved-places changes through the store, even though the list lives inside `SyncedList`.
+- A visit shows right away and survives a relaunch; offline visit changes send in order once back online.
+- A refused visit is dropped and Supabase's list shows; a refresh keeps still-waiting visits on top.
+- Thumbs on a place not visited yet records the visit; visiting again moves it first and keeps its thumbs.
 - An old trip is offered, not loaded, and Resume brings back its items in order with the same IDs.
 - A trip saved in the old `{ waypoints, stops }` format still resumes.
 - A dismissed trip, a cleared trip, or one replaced by a new trip isn't offered again.

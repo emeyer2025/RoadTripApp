@@ -14,6 +14,7 @@ struct MapHomeView: View {
     @Environment(TripSession.self) private var tripSession
     @Environment(LocationManager.self) private var locationManager
     @Environment(SavedPlacesStore.self) private var savedPlaces
+    @Environment(FeedbackStore.self) private var feedback
     @State private var mapHeight: CGFloat = 0
 
     var body: some View {
@@ -88,6 +89,10 @@ struct MapHomeView: View {
         }
         .task {
             await savedPlaces.load()
+        }
+        // Its own task, so visits and saved places load at the same time.
+        .task {
+            await feedback.load()
         }
     }
 
