@@ -23,7 +23,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 16, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 17, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -40,6 +40,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 12 | Trip planning like Apple Maps: one ordered list (start, stops, final destination), routing through every stop, a starting point other than your location, and Directions / Add to Trip from any place |
 | Nov 15 | Shared data shapes for AI search and ranking: must-haves on `SearchIntent`, `PlaceFacts` (reviews data), `PlaceFeedback` (visited places), and the `RankingService` interface. Ranking keeps search order for now |
 | Nov 16 | Third migration: visited places with thumbs up or down (`place_feedback`, `record_visit`), Favorites and Avoid word lists on settings, and a Restaurant category separate from Fast Food. Migrations now run through the Supabase CLI ([backend](#backend-supabase)) |
+| Nov 17 | Offline sync pulled out of `SavedPlacesStore` into `SyncedList`, a generic type any store can use. No change to what the app does ([details](#persistence-whats-stored-where)) |
 
 ### Known limitations
 
@@ -60,7 +61,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Drive time on the place screen's Directions button
 - AI search: plain-language requests turned into a `SearchIntent` on the device, points-based ranking in `RankingService`, and a one-line reason for each of the top 3
 - Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
-- `FeedbackRepository` and a store for visited places, using `record_visit` (the table is ready)
+- `FeedbackRepository` and a store for visited places, using `record_visit` (the table is ready) and `SyncedList` for offline sync
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
@@ -116,7 +117,7 @@ RoadTripApp/
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
     │                          RecommendationService, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
-    │                          SettingsStore
+    │                          SettingsStore, SyncedList, RefusedByDatabase
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
                                UserFacingError, previewEnvironment()
 
@@ -390,7 +391,7 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 | Current trip | JSON file on the phone only | The ordered items, start included, each with its own ID. Survives the app closing mid-drive. Offered back with a "Resume Trip" row instead of loading on its own, like Apple Maps, so an old trip never takes over the map. Never uploaded, since trips aren't saved to accounts. |
 | Search results, routes, phone numbers | Memory only | They go out of date quickly, and MapKit gets them again in about a second. |
 
-The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `SavedPlacesStore` and `TripSession` each use one.
+The code: `LocalFile` (`Shared/Utilities/`) reads and writes one value as a JSON file. `TripSession` uses one directly. The sync cycle below lives once in `SyncedList` (`Shared/Services/`), a generic type that keeps its own `LocalFile`. `SavedPlacesStore` holds a `SyncedList` and passes calls through to it, and the visited-places store will use one too. Each store passes in its file name, its offline message, how to fetch its list, and how to send one change.
 
 ### Approach: offline-first screens, Supabase decides
 
@@ -430,6 +431,7 @@ Last write wins. With anonymous login each account is one phone, so two devices 
 - **Refused changes are dropped.** If the database turns a change down because it broke a schema rule, resending would fail the same way, so the app undoes it and says so. Anything else, like no signal or the server being down, is kept and retried.
 - **Resumed destinations lose MapKit's ID.** Only the name and coordinate come back, which is all routing needs.
 - **Old trip files are converted, not thrown away.** Trips saved before Nov 12 (`{ waypoints, stops }`) load as Current Location, then the destinations, with the old stops before the final destination.
+- **Old saved-places files are read, then rewritten.** Before Nov 17 the list was stored under `places`. `SyncedList` still reads that key and writes `items` from then on, so waiting changes in an old file still send.
 
 ### Testing
 
@@ -439,6 +441,8 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 - A place saved offline syncs after a relaunch.
 - Offline changes reach the server in the order they were made.
 - A change the database refuses is dropped, not retried.
+- A saved-places file from before `SyncedList` (list under `places`) still loads and sends its waiting changes.
+- Views see saved-places changes through the store, even though the list lives inside `SyncedList`.
 - An old trip is offered, not loaded, and Resume brings back its items in order with the same IDs.
 - A trip saved in the old `{ waypoints, stops }` format still resumes.
 - A dismissed trip, a cleared trip, or one replaced by a new trip isn't offered again.

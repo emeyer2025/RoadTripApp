@@ -8,6 +8,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import Observation
 import Testing
 @testable import RoadTripApp
 
@@ -572,6 +573,52 @@ struct SavedPlacesStoreTests {
         server.refused = []
         await SavedPlacesStore(repository: server, directory: folder).load()
         #expect(server.saved.isEmpty)
+    }
+
+    // The exact JSON the app wrote before SyncedList: the list under "places", plus two unsent changes.
+    @Test func fileFromBeforeSyncedListLoadsAndSends() async throws {
+        let oldFile = """
+            {
+              "places": [
+                {"isPinned": true, "savedAt": 800000000,
+                 "place": {"id": "Sheetz", "name": "Sheetz", "latitude": 35, "longitude": -79}},
+                {"isPinned": false, "savedAt": 800000100,
+                 "place": {"id": "Wawa", "name": "Wawa", "latitude": 35, "longitude": -79}}
+              ],
+              "pending": [
+                {"save": {"_0": {"isPinned": false, "savedAt": 800000100,
+                                 "place": {"id": "Wawa", "name": "Wawa", "latitude": 35, "longitude": -79}}}},
+                {"setPinned": {"_0": true, "id": "Sheetz"}}
+              ]
+            }
+            """
+        let folder = emptyFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(oldFile.utf8).write(to: folder.appending(path: "saved-places.json"))
+        let server = FakeSavedPlacesBackend()
+        server.saved = [SavedPlace(place: place("Sheetz"))]
+
+        let store = SavedPlacesStore(repository: server, directory: folder)
+        #expect(store.pinnedFirst.map(\.id) == ["Sheetz", "Wawa"])   // shows before the network answers
+        await store.load()
+        #expect(server.received == ["save Wawa", "pin Sheetz"])
+        #expect(server.saved.first?.isPinned == true)
+        #expect(store.errorMessage == nil)
+    }
+
+    // Views read `places` on the store, which reads the list inside it. SwiftUI tracks reads
+    // the way withObservationTracking does, so this is what a view would see.
+    @Test func changesReachViewsThroughTheStore() {
+        final class Flag: @unchecked Sendable { var changed = false }
+        let store = SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder())
+        let flag = Flag()
+        withObservationTracking {
+            _ = store.places
+        } onChange: {
+            flag.changed = true
+        }
+        store.save(place("Sheetz"))
+        #expect(flag.changed)
     }
 }
 
