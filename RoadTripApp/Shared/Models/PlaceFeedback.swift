@@ -5,7 +5,7 @@
 
 import Foundation
 
-// A place the user went to, with an optional thumbs up or down. One row in `place_feedback` (added later).
+// A place the user went to, with an optional thumbs up or down. One row in `place_feedback`.
 struct PlaceFeedback: Identifiable, Codable {
     let place: Place
     var liked: Bool? = nil      // nil = been here, no thumbs yet
