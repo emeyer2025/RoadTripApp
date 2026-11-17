@@ -8,9 +8,10 @@ Reads the project URL and publishable key from RoadTripApp/App/Secrets.swift
 (or the SUPABASE_URL and SUPABASE_KEY environment variables). Needs only Python 3.
 
 It signs in two anonymous test users, then checks that sign-up creates their rows,
-that places save, load, and pin correctly, that each user can only see and change their
-own data, and that bad data is rejected. It removes the saved places it creates at the end.
-Set KEEP_DATA=1 to leave them in the database so you can look at them.
+that places save, load, and pin correctly, that favorites and avoid lists save, that visits
+record with a thumbs up, down, or none, that each user can only see and change their own
+data, and that bad data is rejected. It removes the saved places and visits it creates at
+the end. Set KEEP_DATA=1 to leave them in the database so you can look at them.
 """
 
 import json
@@ -87,7 +88,8 @@ check("two anonymous users can sign in", bool(token_a and token_b and user_a != 
 status, rows = request("GET", "/rest/v1/user_settings?select=*", token_a)
 check("sign-up creates default settings the user can read",
       status == 200 and len(rows) == 1 and rows[0]["user_id"] == user_a
-      and rows[0]["default_max_detour_minutes"] == 10, f"{status} {rows}")
+      and rows[0]["default_max_detour_minutes"] == 10
+      and rows[0]["favorites"] == [] and rows[0]["avoid"] == [], f"{status} {rows}")
 
 status, rows = request("GET", "/rest/v1/profiles?select=*", token_a)
 check("sign-up creates a profile", status == 200 and len(rows) == 1 and rows[0]["id"] == user_a, f"{status} {rows}")
@@ -100,9 +102,22 @@ wilmington = {"id": "seed-wilmington", "name": "Wilmington", "category": None,
 OK = (200, 204)   # Supabase answers a function that returns nothing with one or the other
 
 
+diner = {"id": "api-test-diner", "name": "API Test Diner", "category": "restaurant",
+         "latitude": 35.91, "longitude": -79.05, "address": "Chapel Hill, NC"}
+
+
 def save_place(token, place):
     """Calls save_place the way the app does. Returns the HTTP status."""
     status, _ = request("POST", "/rest/v1/rpc/save_place", token, {"place": place})
+    return status
+
+
+def record_visit(token, place, liked=None, visited_at=None):
+    """Calls record_visit the way the app will. Returns the HTTP status."""
+    params = {"place": place, "liked": liked}
+    if visited_at:
+        params["visited_at"] = visited_at
+    status, _ = request("POST", "/rest/v1/rpc/record_visit", token, params)
     return status
 
 
@@ -141,6 +156,54 @@ check("an unknown category is rejected", status == 400, f"{status}")
 status = save_place(token_a, {**sheetz, "id": "api-test-bad", "latitude": 95})
 check("a latitude of 95 is rejected", status == 400, f"{status}")
 
+# ── Favorites and avoid ──
+settings_a = f"/rest/v1/user_settings?user_id=eq.{user_a}"
+taste = {"favorites": ["BBQ", "Thai", "Chick-fil-A"], "avoid": ["Sushi"]}
+status, _ = request("PATCH", settings_a, token_a, taste)
+_, rows = request("GET", "/rest/v1/user_settings?select=favorites,avoid", token_a)
+check("user A can save favorites and avoid", status == 204 and rows == [taste], f"{status} {rows}")
+
+twenty = [f"Word {i}" for i in range(1, 21)]
+status, _ = request("PATCH", settings_a, token_a, {"favorites": twenty})
+check("20 favorites are allowed", status == 204, f"{status}")
+request("PATCH", settings_a, token_a, {"favorites": taste["favorites"]})
+
+bad_lists = {"21 words": twenty + ["Word 21"], "an empty word": [""], "a blank word": ["   "],
+             "spaces around a word": [" BBQ "], "a 51-character word": ["x" * 51], "a null": [None],
+             "the same word twice, ignoring case": ["BBQ", "bbq"], "a word that's also in avoid": ["sushi"]}
+for label, words in bad_lists.items():
+    status, body = request("PATCH", settings_a, token_a, {"favorites": words})
+    check(f"favorites with {label} are rejected", status == 400, f"{status} {body}")
+status, body = request("PATCH", settings_a, token_a, {"avoid": twenty + ["Word 21"]})
+check("21 avoid words are rejected", status == 400, f"{status} {body}")
+
+# ── Visits ──
+statuses = [record_visit(token_a, sheetz), record_visit(token_a, diner, visited_at="2026-11-01T12:00:00+00:00")]
+status, rows = request("GET", "/rest/v1/place_feedback?select=liked,visited_at,places(id,category)&order=place_id",
+                       token_a)
+check("user A can record visits with record_visit, with no thumbs yet",
+      all(s in OK for s in statuses) and status == 200
+      and [r["places"]["id"] for r in rows] == ["api-test-diner", "api-test-sheetz"]
+      and all(r["liked"] is None for r in rows), f"{statuses} {status} {rows}")
+check("record_visit adds a new restaurant and keeps the visit time it's given",
+      status == 200 and bool(rows) and rows[0]["places"]["category"] == "restaurant"
+      and rows[0]["visited_at"].startswith("2026-11-01T12:00:00"), f"{rows}")
+
+for liked in (True, False, None):
+    status = record_visit(token_a, sheetz, liked)
+    _, rows = request("GET", "/rest/v1/place_feedback?select=liked&place_id=eq.api-test-sheetz", token_a)
+    check(f"recording a visit again sets liked to {liked}, still one row",
+          status in OK and rows == [{"liked": liked}], f"{status} {rows}")
+
+status, rows = request("PATCH", "/rest/v1/place_feedback?place_id=eq.api-test-sheetz", token_a,
+                       {"liked": True}, prefer="return=representation")
+check("user A can give a visit a thumbs up directly",
+      status == 200 and len(rows) == 1 and rows[0]["liked"] is True, f"{status} {rows}")
+
+status, body = request("PATCH", "/rest/v1/place_feedback?place_id=eq.api-test-sheetz", token_a,
+                       {"place_id": "seed-asheville"})
+check("a visit can't be switched to a different place", status in (401, 403), f"{status} {body}")
+
 # ── User B tries to get at user A's data ──
 status, rows = request("GET", f"/rest/v1/saved_places?select=*&user_id=eq.{user_a}", token_b)
 check("user B cannot see user A's saved places", status == 200 and rows == [], f"{status} {rows}")
@@ -159,32 +222,68 @@ check("user B cannot remove user A's saved places", status == 200 and rows == []
 status, body = request("POST", "/rest/v1/saved_places", token_b, {"user_id": user_a, "place_id": "seed-asheville"})
 check("user B cannot save a place for user A", status in (401, 403), f"{status} {body}")
 
+status, rows = request("GET", f"/rest/v1/place_feedback?select=*&user_id=eq.{user_a}", token_b)
+check("user B cannot see user A's visits", status == 200 and rows == [], f"{status} {rows}")
+
+status, rows = request("PATCH", f"/rest/v1/place_feedback?user_id=eq.{user_a}", token_b,
+                       {"liked": False}, prefer="return=representation")
+check("user B cannot change user A's thumbs", status == 200 and rows == [], f"{status} {rows}")
+
+status, rows = request("DELETE", f"/rest/v1/place_feedback?user_id=eq.{user_a}", token_b,
+                       prefer="return=representation")
+check("user B cannot remove user A's visits", status == 200 and rows == [], f"{status} {rows}")
+
+status, body = request("POST", "/rest/v1/place_feedback", token_b, {"user_id": user_a, "place_id": "seed-asheville"})
+check("user B cannot record a visit for user A", status in (401, 403), f"{status} {body}")
+
+status, rows = request("PATCH", settings_a, token_b, {"favorites": []}, prefer="return=representation")
+check("user B cannot change user A's favorites", status == 200 and rows == [], f"{status} {rows}")
+
 status, rows = request("GET", "/rest/v1/saved_places?select=place_id,is_pinned", token_a)
 pinned = [r["place_id"] for r in rows if r["is_pinned"]] if status == 200 else None
 check("user A's saved places are unchanged after user B's attempts",
       status == 200 and len(rows) == 2 and pinned == ["api-test-sheetz"], f"{status} {rows}")
 
+status, rows = request("GET", "/rest/v1/place_feedback?select=place_id,liked", token_a)
+liked = [r["place_id"] for r in rows if r["liked"]] if status == 200 else None
+_, settings = request("GET", "/rest/v1/user_settings?select=favorites,avoid", token_a)
+check("user A's visits and favorites are unchanged after user B's attempts",
+      status == 200 and len(rows) == 2 and liked == ["api-test-sheetz"] and settings == [taste],
+      f"{status} {rows} {settings}")
+
 status = save_place(token_b, sheetz)
 _, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-sheetz", token_b)
 check("user B can save a place user A added, and it's stored once", status in OK and len(rows) == 1, f"{status} {rows}")
 
+status = record_visit(token_b, sheetz, False)
+_, rows = request("GET", "/rest/v1/place_feedback?select=user_id,liked", token_b)
+check("user B can record their own visit with a thumbs down",
+      status in OK and rows == [{"user_id": user_b, "liked": False}], f"{status} {rows}")
+
 # ── Signed out ──
-for table in ("saved_places", "places", "user_settings"):
+for table in ("saved_places", "places", "user_settings", "place_feedback"):
     status, body = request("GET", f"/rest/v1/{table}?select=*")
     check(f"signed-out requests cannot read {table}", status in (401, 403), f"{status} {body}")
 
 status = save_place(None, sheetz)
 check("signed-out requests cannot save a place", status in (401, 403), f"{status}")
 
+status = record_visit(None, sheetz)
+check("signed-out requests cannot record a visit", status in (401, 403), f"{status}")
+
 # ── Clean up ──
 if os.environ.get("KEEP_DATA") == "1":
-    print(f"\nKEEP_DATA=1: left the saved places in the database for users {user_a} and {user_b}.")
+    print(f"\nKEEP_DATA=1: left the saved places and visits in the database for users {user_a} and {user_b}.")
 else:
     status, _ = request("DELETE", "/rest/v1/saved_places?place_id=eq.api-test-sheetz", token_a)
     _, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-sheetz", token_a)
     check("removing a saved place keeps the place itself", status == 204 and len(rows) == 1, f"{status} {rows}")
-    request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user_a}", token_a)
-    request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user_b}", token_b)
+    status, _ = request("DELETE", "/rest/v1/place_feedback?place_id=eq.api-test-diner", token_a)
+    _, rows = request("GET", "/rest/v1/places?select=id&id=eq.api-test-diner", token_a)
+    check("removing a visit keeps the place itself", status == 204 and len(rows) == 1, f"{status} {rows}")
+    for token, user in ((token_a, user_a), (token_b, user_b)):
+        request("DELETE", f"/rest/v1/saved_places?user_id=eq.{user}", token)
+        request("DELETE", f"/rest/v1/place_feedback?user_id=eq.{user}", token)
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} checks passed.")
