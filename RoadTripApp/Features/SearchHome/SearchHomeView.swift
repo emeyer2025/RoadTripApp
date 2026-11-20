@@ -14,11 +14,11 @@ struct SearchHomeView: View {
     @Environment(SavedPlacesStore.self) private var savedPlaces
     @Environment(FeedbackStore.self) private var feedback
     @Environment(TripSession.self) private var tripSession
-    @State private var isShowingSettings = false
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        List {
+        @Bindable var model = model
+        return List {
             if model.search.query.isEmpty {
                 chips
                 resumeTrip
@@ -31,19 +31,6 @@ struct SearchHomeView: View {
                     Section("Try asking") {
                         ForEach(MapHomeViewModel.sampleAsks, id: \.self) { ask in
                             Button { model.ask(ask) } label: { AskRow(title: ask) }
-                        }
-                    }
-                }
-
-                // Above Saved Places, so a long saved list doesn't push it out of sight.
-                Section {
-                    Button(action: model.openVisited) {
-                        LabeledContent {
-                            if !feedback.newestFirst.isEmpty {
-                                Text("\(feedback.newestFirst.count)").foregroundStyle(.secondary)
-                            }
-                        } label: {
-                            Label("Visited", systemImage: "checkmark.circle")
                         }
                     }
                 }
@@ -87,12 +74,12 @@ struct SearchHomeView: View {
         .onChange(of: isSearchFocused) { _, focused in
             if focused { model.searchFieldFocused() }
         }
-        .sheet(isPresented: $isShowingSettings) {
+        .sheet(isPresented: $model.isShowingSettings) {
             NavigationStack {
                 SettingsView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { isShowingSettings = false }
+                            Button("Done") { model.isShowingSettings = false }
                         }
                     }
             }
@@ -167,9 +154,7 @@ struct SearchHomeView: View {
             .padding(10)
             .background(.quaternary, in: .rect(cornerRadius: 10))
 
-            Button("Profile", systemImage: "person.crop.circle.fill") {
-                isShowingSettings = true
-            }
+            Button("Profile", systemImage: "person.crop.circle.fill", action: model.openSettings)
             .labelStyle(.iconOnly)
             .font(.title)
         }

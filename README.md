@@ -51,6 +51,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 | Nov 20 | Favorites and Avoid rules in `SettingsStore` (`addFavorite`, `addAvoid`, `remove`): words are trimmed, repeats are dropped the way ranking matches them, adding to one list takes the word out of the other, and each list stops at 20, so a bad word can't block a settings save. A settings change the database refuses is now dropped and the server's copy comes back, the same as saved places, instead of being retried forever ([details](#persistence-whats-stored-where)) |
 | Nov 20 | A Visited row on Search Home (with a count once there are visits) opens a placeholder Visited screen, so the Visited list can be built in its own folder, `Features/Visited/` |
+| Nov 20 | Visited Places moved from Search Home into Settings, next to where Favorites and Avoid will go. All three tune ranked searches in the background, so they're managed together instead of taking space on the map's sheet. Tapping a visited place closes Settings and shows it on the map (`MapHomeViewModel` now owns whether Settings is showing) |
 
 ### Known limitations
 
@@ -80,7 +81,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
 - Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its categories and reasons read well
-- A "Been here? 👍 👎" control on Place Detail and the Visited list, filling in `Features/Visited/VisitedPlacesView` (already reachable from Search Home), using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
+- A "Been here? 👍 👎" control on Place Detail and the Visited list, filling in `Features/Visited/VisitedPlacesView` (reachable from Visited Places in Settings), using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings, using `SettingsStore`'s `addFavorite`, `addAvoid`, `remove`, and `WordListProblem.message`
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
@@ -126,7 +127,7 @@ RoadTripApp/
 │   ├── TripPlanner/           The trip as one list: start, stops, final destination
 │   ├── DestinationSearch/     Search-as-you-type for a destination
 │   ├── SavedPlaces/           Saved places section in the sheet
-│   ├── Visited/               Places you've been, with thumbs (placeholder for now)
+│   ├── Visited/               Places you've been, with thumbs, opened from Settings (placeholder for now)
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
@@ -589,14 +590,14 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 | **Trip Planner** | Pushed inside the sheet. One list: the first row is the start (tap to change it), the last is the final destination. Reorder anything; delete down to two rows. Per-leg and total drive time. Start Trip needs Current Location as the start. | Working |
 | **Destination Search** | Sheet with autocomplete search that returns a `Place`. Used for new destinations and, with "Current Location" offered first, for the starting point. If a suggestion matches several places, you pick one. | Working |
 | **Saved Places** | Section in Search Home, pinned places first. Tap to open, swipe to remove. Saved places also get pins on the map. | Working |
-| **Settings** | Sheet from the profile button. Default max detour, avoid tolls. | Working |
+| **Settings** | Sheet from the profile button. Visited Places (with Favorites and Avoid next to it, once built), default max detour, avoid tolls. | Working |
 
 ### Navigation flow
 
 ```
 MapHome (map + bottom sheet that can't be dismissed)
 └── sheet: NavigationStack
-    └── SearchHome ──(sheet)──→ Settings
+    └── SearchHome ──(sheet)──→ Settings ─(push)─→ Visited Places   (tap a place: Settings closes, PlaceDetail opens)
         ├─(push)─→ SearchResults ─(push)─→ PlaceDetail
         ├─(push)─→ PlaceDetail             (tap a pin on the map)
         └─(push)─→ TripPlanner ──(sheet)──→ DestinationSearch
