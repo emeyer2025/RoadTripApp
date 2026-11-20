@@ -12,10 +12,10 @@ import Testing
 private func candidate(_ name: String, detour: Int? = 5, milesAhead: Double = 10,
                        rating: Double? = nil, categories: [String] = [],
                        isOpenNow: Bool? = true, hasDriveThru: Bool? = nil,
-                       hasFacts: Bool = true) -> Recommendation {
+                       hasFacts: Bool = true, latitude: Double = 35.9) -> Recommendation {
     Recommendation(
         place: Place(id: name, name: name, category: .restaurant,
-                     coordinate: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)),
+                     coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: -79.0)),
         routeFit: detour.map { RouteFit(detourMinutes: $0, milesAhead: milesAhead) },
         facts: hasFacts ? PlaceFacts(foursquareID: "fsq-\(name)", rating: rating, isOpenNow: isOpenNow,
                                      hasDriveThru: hasDriveThru, categories: categories) : nil)
@@ -89,6 +89,14 @@ struct RankingServiceTests {
         #expect(ranked.map(\.id) == ["Starlight Diner"])
     }
 
+    @Test func avoidDoesNotHideWhatYouAskedFor() {
+        let asked = SearchIntent(query: "Starbucks latte", category: nil,
+                                 scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: false), preferences: [])
+        let ranked = rank([candidate("Starbucks – Franklin St"), candidate("Joe's", categories: ["Coffee Shop"])], asked,
+                          settings: UserSettings(avoid: ["Starbucks", "coffee shop"]))
+        #expect(ranked.map(\.id) == ["Starbucks – Franklin St"])   // still avoids what you didn't ask for
+    }
+
     @Test func aThumbsDownRemovesOnlyThatPlace() {
         let disliked = candidate("Waffle Stop – Exit 12")
         let ranked = rank([disliked, candidate("Waffle Stop – Exit 40")],
@@ -120,6 +128,13 @@ struct RankingServiceTests {
             #expect(points(place, .rating) == 15)
             #expect(place.parts.first?.detail == "no rating")
         }
+    }
+
+    @Test func aNearbyTieGoesToThePlaceNearestTheMiddleOfTheMap() {
+        // nearHere is centered on 35.9, -79.0.
+        let ranked = rank([candidate("A far", detour: nil, rating: 8, latitude: 35.95),
+                           candidate("Z near", detour: nil, rating: 8, latitude: 35.901)], nearHere)
+        #expect(ranked.map(\.id) == ["Z near", "A far"])
     }
 
     @Test func aNearSearchHasNoDetourPartAndTiesGoByID() {
@@ -230,18 +245,21 @@ struct RankingServiceTests {
 
     // MARK: Fallback reason
 
-    @Test func fallbackReasonUsesTheTopTwoParts() {
+    @Test func fallbackReasonLeavesOutWhatTheCardShows() {
         let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
         let reasons = Dictionary(uniqueKeysWithValues: ranked.map { ($0.recommendation.place.name, $0.fallbackReason ?? "") })
-        #expect(reasons["Chick-fil-A – Eastgate"] == "9.1/10 · 4 min off route")   // detour ties thumbs up at 15; listed first wins
-        #expect(reasons["Time-Out"] == "8.6/10 · 2 min off route")
-        #expect(reasons["Shell – East Franklin"] == "3 min off route")             // "no rating" is never a reason
+        #expect(reasons["Chick-fil-A – Eastgate"] == "You liked it")   // not its rating or detour; the card has both
+        #expect(reasons["Time-Out"] == "")                               // nothing but rating and detour: the address shows
+        #expect(reasons["Shell – East Franklin"] == "")
     }
 
-    @Test func fallbackReasonSaysOnYourRouteAndSkipsZeroAndNegativeParts() {
-        let onRoute = rank([candidate("Smoky Pig", detour: 0, categories: ["BBQ Joint"])],
-                           settings: UserSettings(favorites: ["BBQ"])).first
-        #expect(onRoute?.fallbackReason == "on your route · BBQ")
+    @Test func fallbackReasonPutsTheBiggerTasteOrHistoryPartFirst() {
+        let place = rank([candidate("Smoky Pig – Durham", detour: 0, categories: ["BBQ Joint"])],
+                         alongRoute(preferences: ["date night", "smoky"]),
+                         settings: UserSettings(favorites: ["BBQ"]),
+                         feedback: [PlaceFeedback(place: candidate("Smoky Pig – Raleigh").place, liked: true)]).first
+        // Favorite and preference tie at 10, so the favorite (listed first) wins; liked chain is only 5.
+        #expect(place?.fallbackReason == "Matches BBQ · matches smoky")
         let nothing = rank([candidate("A", detour: 10)], alongRoute(mustHaves: [.driveThru])).first
         #expect(nothing?.fallbackReason == nil)
     }

@@ -3,6 +3,7 @@
 //  RoadTripApp
 //
 
+import CoreLocation
 import Foundation
 
 // One line of a place's score, so the "why" is built from real numbers.
@@ -21,23 +22,25 @@ struct RankedPlace: Identifiable {
 
     var id: Place.ID { recommendation.id }
 
-    // "9.1/10 · 4 min off route": the two parts that earned the most, for the reason line until
-    // on-device AI writes reasons. A missing rating's neutral 15 is left out; it isn't a reason to stop.
+    // "Matches BBQ · you liked another location": the two taste and history parts that earned the most,
+    // for the reason line until on-device AI writes reasons. Rating and detour are left out because the
+    // card already shows both. Nil when neither scored, so the card shows the address instead.
     var fallbackReason: String? {
         let reasons = parts.enumerated()
-            .filter { $0.element.points > 0 && !($0.element.kind == .rating && recommendation.facts?.rating == nil) }
+            .filter { [.taste, .history].contains($0.element.kind) && $0.element.points > 0 }
             .sorted { $0.element.points != $1.element.points ? $0.element.points > $1.element.points : $0.offset < $1.offset }
             .prefix(2)
             .map(\.element.phrase)
-        return reasons.isEmpty ? nil : reasons.joined(separator: " · ")
+        guard !reasons.isEmpty else { return nil }
+        let line = reasons.joined(separator: " · ")
+        return line.prefix(1).uppercased() + line.dropFirst()
     }
 }
 
 private extension ScorePart {
     // How a part reads inside a reason line.
     var phrase: String {
-        guard kind == .detour else { return detail }
-        return detail == "0 min" ? "on your route" : "\(detail) off route"
+        kind == .taste ? "matches \(detail)" : detail
     }
 }
 
@@ -65,9 +68,11 @@ struct RankingService {
         let visits = Dictionary(feedback.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let likedChains = Set(feedback.filter { $0.liked == true }.map { Self.chainName($0.place.name) })
             .subtracting([""])
+        var center: CLLocationCoordinate2D?
+        if case .near(let region) = intent.scope { center = region.center }
         return candidates
             .compactMap { ranked($0, intent: intent, settings: settings, visits: visits, likedChains: likedChains) }
-            .sorted(by: Self.ranksHigher)
+            .sorted { Self.ranksHigher($0, $1, near: center) }
     }
 
     // Nil when a rule removes the place; otherwise its score and the parts that make it up.
@@ -77,6 +82,7 @@ struct RankingService {
         let texts = ([recommendation.place.name] + (facts?.categories ?? [])).map(Self.words)
         let visit = visits[recommendation.id]
         let detour = recommendation.routeFit?.detourMinutes
+        let query = [Self.words(intent.query)]
         var maxDetour: Int?
         if case .alongRoute(let limit, _) = intent.scope { maxDetour = limit }
 
@@ -85,7 +91,8 @@ struct RankingService {
         if intent.mustHaves.contains(where: { facts?.has($0) == false }) { return nil }
         if facts?.isOpenNow == false { return nil }
         if visit?.liked == false { return nil }
-        if settings.avoid.contains(where: { Self.matches($0, in: texts) }) { return nil }
+        // Avoid doesn't apply to what you asked for: avoid "McDonald's", then ask for one, and it still shows.
+        if settings.avoid.contains(where: { Self.matches($0, in: texts) && !Self.matches($0, in: query) }) { return nil }
 
         // Rule 2: score.
         var parts: [ScorePart] = []
@@ -129,13 +136,24 @@ struct RankingService {
         return RankedPlace(recommendation: recommendation, score: min(max(total, 0), 100), parts: parts)
     }
 
-    // Rule 3: higher score first, then nearer up the road, then place ID, so ties never swap between runs.
-    private static func ranksHigher(_ a: RankedPlace, _ b: RankedPlace) -> Bool {
+    // Rule 3: higher score first, then nearer up the road, then nearer the middle of the map (a nearby
+    // search), then place ID, so ties never swap between runs. Before reviews data, every place in a
+    // nearby search ties, and ID alone would put them in a meaningless order.
+    private static func ranksHigher(_ a: RankedPlace, _ b: RankedPlace, near center: CLLocationCoordinate2D?) -> Bool {
         if a.score != b.score { return a.score > b.score }
         let aMiles = a.recommendation.routeFit?.milesAhead ?? .infinity
         let bMiles = b.recommendation.routeFit?.milesAhead ?? .infinity
         if aMiles != bMiles { return aMiles < bMiles }
+        if let center {
+            let aMeters = meters(from: center, to: a.recommendation.place.coordinate)
+            let bMeters = meters(from: center, to: b.recommendation.place.coordinate)
+            if aMeters != bMeters { return aMeters < bMeters }
+        }
         return a.id < b.id
+    }
+
+    private static func meters(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D) -> CLLocationDistance {
+        CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
     }
 }
 

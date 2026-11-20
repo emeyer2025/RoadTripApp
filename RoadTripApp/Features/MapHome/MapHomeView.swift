@@ -111,7 +111,8 @@ struct MapHomeView: View {
                     case .results:
                         SearchResultsView()
                     case .place(let place):
-                        PlaceDetailView(recommendation: model.recommendation(for: place))
+                        PlaceDetailView(recommendation: model.recommendation(for: place),
+                                        mustHaves: model.mustHaves(for: place))
                     case .tripPlanner:
                         TripPlannerView()
                     }

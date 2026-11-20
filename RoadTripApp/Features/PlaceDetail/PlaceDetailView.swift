@@ -11,6 +11,7 @@ import SwiftUI
 // Full info for one place, with actions to get directions, add it to the trip, or save it.
 struct PlaceDetailView: View {
     let recommendation: Recommendation
+    var mustHaves: [MustHave] = []   // what the search asked for, when this place came from one
 
     @Environment(MapHomeViewModel.self) private var mapHome
     @Environment(TripSession.self) private var tripSession
@@ -21,7 +22,7 @@ struct PlaceDetailView: View {
 
     var body: some View {
         List {
-            RecommendationCard(recommendation: recommendation)
+            RecommendationCard(recommendation: recommendation, mustHaves: mustHaves)
 
             tripButtons
 

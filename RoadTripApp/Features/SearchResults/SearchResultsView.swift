@@ -26,7 +26,7 @@ struct SearchResultsView: View {
 
                 ForEach(model.search.results) { recommendation in
                     NavigationLink(value: MapHomeViewModel.Route.place(recommendation.place)) {
-                        RecommendationCard(recommendation: recommendation)
+                        RecommendationCard(recommendation: recommendation, mustHaves: model.search.mustHaves)
                     }
                 }
             } footer: {

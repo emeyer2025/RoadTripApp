@@ -9,6 +9,8 @@ import MapKit
 import Observation
 
 // Runs searches and holds their results. Where the sheet goes and what the camera shows stay in MapHomeViewModel.
+// A typed search keeps MapKit's order, like Apple Maps. A search that asks for something (a chip now,
+// a plain-language request once AI search exists) is ranked with your Favorites, Avoid list, and thumbs.
 @MainActor
 @Observable
 final class SearchViewModel {
@@ -26,6 +28,8 @@ final class SearchViewModel {
     var region: MKCoordinateRegion?
 
     private(set) var title = ""
+    // What the results are ranked against. Nil keeps MapKit's order.
+    private(set) var rankedBy: SearchIntent?
     private(set) var phase: Phase = .idle
     private(set) var isSlow = false
 
@@ -34,9 +38,17 @@ final class SearchViewModel {
     var timeoutAfter: Duration = .seconds(30)
 
     private let completer = SearchCompleter()
-    private let service = RecommendationService()
+    private let pipeline = SearchPipeline()
+    private let ranking = RankingService()
+    private let settings: SettingsStore
+    private let feedback: FeedbackStore
     private var loadID = 0    // only the newest search may change `phase`
     private var watchdog: Task<Void, Never>?
+
+    init(settings: SettingsStore, feedback: FeedbackStore) {
+        self.settings = settings
+        self.feedback = feedback
+    }
 
     var suggestions: [MKLocalSearchCompletion] {
         completer.suggestions
@@ -46,41 +58,60 @@ final class SearchViewModel {
         completer.didFail
     }
 
-    // Finished results, or whatever a long search has found so far.
+    // What the screens show: `found`, ranked when the search asked for it. Computed, so a new Favorite,
+    // Avoid word, or thumbs changes the list right away.
     var results: [Recommendation] {
+        ranked(found)
+    }
+
+    // Finished results, or whatever a long search has found so far, before ranking removes any.
+    var found: [Recommendation] {
         switch phase {
         case .loaded(let found), .loading(_, let found): found
         case .idle, .failed: []
         }
     }
 
+    // Tags on the cards: one for each must-have a ranked search asked for.
+    var mustHaves: [MustHave] {
+        rankedBy?.mustHaves ?? []
+    }
+
     func run(_ intent: SearchIntent,
              titled title: String,
+             ranked: Bool,
              route: RouteGeometry?,
              from location: CLLocationCoordinate2D?) async -> [Recommendation] {
-        await load(titled: title) { service, onProgress in
-            try await service.recommendations(for: intent, route: route, from: location, onProgress: onProgress)
+        // A snapshot for choosing which places get a drive time; `results` keeps ranking live after that.
+        let inputs = ranked ? RankingInputs(settings: settings.settings, feedback: feedback.visits) : nil
+        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { pipeline, onProgress in
+            try await pipeline.recommendations(for: intent, rankedWith: inputs, route: route, from: location,
+                                               onProgress: onProgress)
         }
+        return self.ranked(found)
     }
 
     func run(_ suggestion: MKLocalSearchCompletion) async -> [Recommendation] {
-        await load(titled: suggestion.title) { service, _ in
-            try await service.recommendations(for: suggestion)
+        await load(titled: suggestion.title) { pipeline, _ in
+            try await pipeline.recommendations(for: suggestion)
         }
     }
 
     func clear() {
         query = ""
         title = ""
+        rankedBy = nil
         phase = .idle
         finishLoading()
     }
 
     // A cancelled or timed-out search returns nothing and leaves `phase` alone.
     func load(titled title: String,
-              _ fetch: (RecommendationService, @escaping @MainActor (SearchProgress) -> Void) async throws -> [Recommendation]) async -> [Recommendation] {
+              rankedBy intent: SearchIntent? = nil,
+              _ fetch: (SearchPipeline, @escaping @MainActor (SearchProgress) -> Void) async throws -> [Recommendation]) async -> [Recommendation] {
         let id = finishLoading()
         self.title = title
+        rankedBy = intent
         phase = .loading(status: "Searching…", found: [])
         watchdog = Task { [weak self, slowAfter, timeoutAfter] in
             try? await Task.sleep(for: slowAfter)
@@ -92,7 +123,7 @@ final class SearchViewModel {
         }
 
         do {
-            let found = try await fetch(service) { [weak self] progress in
+            let found = try await fetch(pipeline) { [weak self] progress in
                 guard let self, self.loadID == id else { return }
                 self.phase = .loading(status: progress.status, found: progress.found)
             }
@@ -115,6 +146,17 @@ final class SearchViewModel {
         phase = .failed("This is taking too long. Check your connection and try again.")
     }
 
+    // Ranked in score order with a reason line, or left alone when the search isn't ranked.
+    private func ranked(_ found: [Recommendation]) -> [Recommendation] {
+        guard let rankedBy else { return found }
+        return ranking.rank(found, intent: rankedBy, settings: settings.settings, feedback: feedback.visits)
+            .map { ranked in
+                var recommendation = ranked.recommendation
+                recommendation.reason = recommendation.reason ?? ranked.fallbackReason   // an AI reason, once one exists, wins
+                return recommendation
+            }
+    }
+
     // Any result still on its way from an older search will be ignored.
     @discardableResult
     private func finishLoading() -> Int {
@@ -128,8 +170,9 @@ final class SearchViewModel {
 #if DEBUG
 extension SearchViewModel {
     // Lets previews show results without a network search.
-    func preview(_ recommendations: [Recommendation], titled title: String) {
+    func preview(_ recommendations: [Recommendation], titled title: String, rankedBy intent: SearchIntent? = nil) {
         self.title = title
+        rankedBy = intent
         phase = .loaded(recommendations)
     }
 }
