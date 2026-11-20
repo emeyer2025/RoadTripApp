@@ -115,6 +115,8 @@ struct MapHomeView: View {
                                         mustHaves: model.mustHaves(for: place))
                     case .tripPlanner:
                         TripPlannerView()
+                    case .visited:
+                        VisitedPlacesView()
                     }
                 }
         }

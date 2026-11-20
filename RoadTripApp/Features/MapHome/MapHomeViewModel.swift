@@ -22,6 +22,7 @@ final class MapHomeViewModel {
         case results
         case place(Place)          // the place itself, so the screen keeps working if it's unsaved
         case tripPlanner
+        case visited               // places you've been, with your thumbs
     }
 
     let search: SearchViewModel
@@ -163,6 +164,14 @@ final class MapHomeViewModel {
 
     func retrySearch() {
         repeatLastSearch?()
+    }
+
+    // MARK: - Visited places
+
+    // The Visited row on Search Home: the list, at least partway up so it shows.
+    func openVisited() {
+        path.append(.visited)
+        if detent == .peek { detent = .medium }
     }
 
     // MARK: - Trip planning. Every change to `path` and `detent` for the planner happens here.

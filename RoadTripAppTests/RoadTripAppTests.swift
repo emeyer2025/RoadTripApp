@@ -792,6 +792,13 @@ struct MapHomeTripTests {
         #expect(model.path == [.tripPlanner])
         #expect(model.detent == .medium)
     }
+
+    @Test func visitedRowOpensTheListPartwayUp() {
+        let model = mapHome(session())
+        model.openVisited()
+        #expect(model.path == [.visited])
+        #expect(model.detent == .medium)
+    }
 }
 
 // Ask search on Map Home. In this file to reuse MapHomeTripTests' fakes.
