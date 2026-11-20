@@ -23,7 +23,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 17, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 20, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -42,15 +42,18 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 16 | Third migration: visited places with thumbs up or down (`place_feedback`, `record_visit`), Favorites and Avoid word lists on settings, and a Restaurant category separate from Fast Food. Migrations now run through the Supabase CLI ([backend](#backend-supabase)) |
 | Nov 17 | Offline sync pulled out of `SavedPlacesStore` into `SyncedList`, a generic type any store can use. No change to what the app does ([details](#persistence-whats-stored-where)) |
 | Nov 17 | Visited places in the app: `FeedbackRepository` (through `record_visit`) and `FeedbackStore`, which works offline like saved places. No screen uses it yet ([details](#persistence-whats-stored-where)) |
-| Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line. Search doesn't use it yet ([details](#ranking-how-places-are-scored)) |
+| Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line ([details](#ranking-how-places-are-scored)) |
 | Nov 17 | Reviews data on result cards, shown with sample data until Foursquare is connected: the rating ("★ 9.1/10"), a tag for each must-have the search asked for ("Drive-thru", or "Drive-thru: not confirmed" in gray), reasons that stop at two lines, and "Powered by Foursquare" on Search Results and Place Detail when a place has reviews data ([components](#shared-components)) |
+| Nov 20 | Category chips are ranked with your Favorites, Avoid list, and thumbs, and show a reason line ("Matches BBQ · you liked another location"). Typed searches stay like Apple Maps. The list updates as soon as a Favorite, Avoid word, or thumbs changes ([details](#ranking-how-places-are-scored)) |
 
 ### Known limitations
 
 - **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill, rating, must-have tags, and "Powered by Foursquare" don't show.
 - **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
-- **Visits, Favorites, and Avoid are stored but not used yet.** `FeedbackStore` loads and syncs visits, but there's no Been here? control or Visited list yet. Favorites and Avoid are on `UserSettings` with no Settings section to edit them. `RankingService` reads all three, but search doesn't call ranking yet.
+- **Visits, Favorites, and Avoid can't be edited in the app yet.** Ranked searches (the category chips) use all three, but there's no Been here? control, Visited list, or Settings section to change them.
+- **Only the chips use your preferences.** Typed searches keep MapKit's order on purpose. Plain-language asks ("a fun spot for my friends on the way") come with AI search.
+- **Most reason lines are empty for now.** A reason only comes from Favorites, preferences, and thumbs; the card already shows the rating and detour. With none of those, the card shows the address.
 - **Ranking removes places closed now, not when you'd arrive.** A stop 50 miles ahead that opens in 20 minutes is dropped. `rank` already takes `now` so arrival time can replace it.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
@@ -61,11 +64,10 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ### Next up
 
-- Connect `RankingService` to search results, and show `fallbackReason` on the cards until AI reasons exist. Keep the search's must-haves in `SearchViewModel` and pass them to `RecommendationCard(recommendation:mustHaves:)` on Search Results and Place Detail. The card already shows the rating and detour, so the reason line shouldn't repeat them (for example, use taste and history parts first)
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- AI search: plain-language requests turned into a `SearchIntent` on the device, and a one-line reason for each of the top 3
+- AI search, the app's main feature: ask in plain language ("a restaurant with a fun vibe for my group of friends", "a food stop on the way"), turned into a `SearchIntent` on the device and ranked with your preferences (`SearchViewModel.run(_:titled:ranked: true, ...)`), with a one-line reason for each of the top 3. Typed searches stay plain
 - Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
@@ -391,7 +393,9 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 
 ## Ranking: how places are scored
 
-`RankingService.rank` turns search results into an ordered list. It's plain Swift, not AI, so the same input always gives the same order, and every point can be traced back to a reason. Search doesn't call it yet.
+`RankingService.rank` turns search results into an ordered list. It's plain Swift, not AI, so the same input always gives the same order, and every point can be traced back to a reason.
+
+`SearchViewModel` ranks a search when it's an ask: the category chips today, plain-language AI search later. A typed search keeps MapKit's order and hides nothing, like Apple Maps. `results` is computed, so a new Favorite, Avoid word, or thumbs changes an open list right away. `found` keeps everything the search returned, so Place Detail still shows the detour for a place you just gave a thumbs down.
 
 ### 1. Removed
 
@@ -400,7 +404,7 @@ A place is never shown when:
 - it's more minutes off the route than the max detour
 - the data says it doesn't have a must-have (for example, drive-thru: no)
 - it's closed now (by the current time, not your arrival time, for now)
-- it matches a word in Avoid
+- it matches a word in Avoid, unless that word is in what you asked for (avoid "McDonald's", then ask for one, and it still shows)
 - you gave it a thumbs down (other locations of the same chain still show)
 
 ### 2. Scored
@@ -422,11 +426,11 @@ The total is kept between 0 and 100. Today the best possible score is 90, since 
 
 ### 3. Ordered
 
-Highest score first. Ties go to the place fewer miles ahead, then to the place ID, so the order never changes between runs.
+Highest score first. Ties go to the place fewer miles ahead, then (in a search near you) to the place nearest the middle of the map, then to the place ID, so the order never changes between runs. Before reviews data, every place in a nearby search ties, so distance keeps that list sensible.
 
 ### Reason line
 
-`RankedPlace.fallbackReason` joins the two parts that earned the most, like "9.1/10 · 4 min off route". A missing rating's neutral 15 is never used, since "no rating" isn't a reason to stop. The cards use this line until the on-device AI writes reasons.
+`RankedPlace.fallbackReason` joins the two taste and history parts that earned the most, like "Matches BBQ · you liked another location". Rating and detour are left out because the card already shows both, and a card with a reason hides its address. With no taste or history points, there's no reason line and the address shows. The cards use this line until the on-device AI writes reasons.
 
 ### Tuning it
 

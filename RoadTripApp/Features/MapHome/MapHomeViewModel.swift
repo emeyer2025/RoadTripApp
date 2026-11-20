@@ -24,7 +24,7 @@ final class MapHomeViewModel {
         case tripPlanner
     }
 
-    let search = SearchViewModel()
+    let search: SearchViewModel
 
     var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     var detent: PresentationDetent = .peek
@@ -43,7 +43,8 @@ final class MapHomeViewModel {
     private let savedPlaces: SavedPlacesStore
 
     init(tripSession: TripSession, locationManager: LocationManager,
-         settings: SettingsStore, savedPlaces: SavedPlacesStore) {
+         settings: SettingsStore, savedPlaces: SavedPlacesStore, feedback: FeedbackStore) {
+        search = SearchViewModel(settings: settings, feedback: feedback)
         self.tripSession = tripSession
         self.locationManager = locationManager
         self.settings = settings
@@ -75,8 +76,16 @@ final class MapHomeViewModel {
     }
 
     // The search result when there is one, so the detail shows its detour; otherwise just the place.
+    // `found` too, so a place you just gave a thumbs down (and ranking removed) keeps its detour.
     func recommendation(for place: Place) -> Recommendation {
-        search.results.first { $0.id == place.id } ?? Recommendation(place: place)
+        search.results.first { $0.id == place.id }
+            ?? search.found.first { $0.id == place.id }
+            ?? Recommendation(place: place)
+    }
+
+    // The search's must-haves, but only for a place that came from it.
+    func mustHaves(for place: Place) -> [MustHave] {
+        search.found.contains { $0.id == place.id } ? search.mustHaves : []
     }
 
     // Opens a place that isn't a search result, like a saved place.
@@ -89,14 +98,16 @@ final class MapHomeViewModel {
     func searchCategory(_ category: PlaceCategory) {
         let intent = SearchIntent(query: category.searchQuery, category: category,
                                   scope: searchScope, preferences: [])
-        showResults(intent, titled: category.displayName)
+        // A chip is a one-tap ask ("food on the way"), so it uses your preferences.
+        showResults(intent, titled: category.displayName, ranked: true)
     }
 
     func submitQuery() {
         let text = search.query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         let intent = SearchIntent(query: text, category: nil, scope: searchScope, preferences: [])
-        showResults(intent, titled: text)
+        // Typed text is a plain search, like Apple Maps: MapKit's order, nothing hidden.
+        showResults(intent, titled: text, ranked: false)
     }
 
     // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
@@ -184,8 +195,8 @@ final class MapHomeViewModel {
         }
     }
 
-    private func showResults(_ intent: SearchIntent, titled title: String) {
-        repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title) }
+    private func showResults(_ intent: SearchIntent, titled title: String, ranked: Bool) {
+        repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title, ranked: ranked) }
         let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
         // From where you are when the trip starts here. A trip from somewhere else is searched
         // from its own start, since you aren't on it yet.
@@ -195,7 +206,7 @@ final class MapHomeViewModel {
         path = [.results]
         detent = .medium
         searchTask = Task {
-            let found = await search.run(intent, titled: title, route: route, from: location)
+            let found = await search.run(intent, titled: title, ranked: ranked, route: route, from: location)
             guard !Task.isCancelled else { return }
             frame(found.map(\.place))
         }

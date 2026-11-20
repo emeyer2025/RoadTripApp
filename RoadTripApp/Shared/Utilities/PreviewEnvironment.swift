@@ -15,14 +15,15 @@ extension View {
         let tripSession = TripSession(locationManager: locationManager)
         let settings = SettingsStore()
         let savedPlaces = SavedPlacesStore()
+        let feedback = FeedbackStore()
         let mapHome = MapHomeViewModel(tripSession: tripSession, locationManager: locationManager,
-                                       settings: settings, savedPlaces: savedPlaces)
+                                       settings: settings, savedPlaces: savedPlaces, feedback: feedback)
         configure(mapHome)
         return environment(locationManager)
             .environment(tripSession)
             .environment(settings)
             .environment(savedPlaces)
-            .environment(FeedbackStore())
+            .environment(feedback)
             .environment(mapHome)
     }
 }

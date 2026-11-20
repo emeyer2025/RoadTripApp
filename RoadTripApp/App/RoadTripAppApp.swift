@@ -33,7 +33,8 @@ struct RoadTripAppApp: App {
         _mapHome = State(initialValue: MapHomeViewModel(tripSession: tripSession,
                                                         locationManager: locationManager,
                                                         settings: settings,
-                                                        savedPlaces: savedPlaces))
+                                                        savedPlaces: savedPlaces,
+                                                        feedback: feedback))
     }
 
     var body: some Scene {

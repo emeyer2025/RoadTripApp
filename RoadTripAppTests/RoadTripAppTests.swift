@@ -31,7 +31,8 @@ private func eventually(within limit: Duration = .seconds(2), _ condition: () ->
 @MainActor
 struct SearchLoadingTests {
     private func quickSearch() -> SearchViewModel {
-        let search = SearchViewModel()
+        let search = SearchViewModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!),
+                                     feedback: FeedbackStore(repository: NoFeedbackBackend(), directory: emptyFolder()))
         search.slowAfter = .milliseconds(30)
         search.timeoutAfter = .milliseconds(120)
         return search
@@ -664,7 +665,8 @@ struct MapHomeTripTests {
         let suite = "test-\(UUID().uuidString)"
         return MapHomeViewModel(tripSession: session, locationManager: LocationManager(),
                                 settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
-                                savedPlaces: SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder()))
+                                savedPlaces: SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder()),
+                                feedback: FeedbackStore(repository: NoFeedbackBackend(), directory: emptyFolder()))
     }
 
     private func session() -> TripSession {
