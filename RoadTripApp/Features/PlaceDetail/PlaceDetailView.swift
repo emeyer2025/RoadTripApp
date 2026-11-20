@@ -52,6 +52,10 @@ struct PlaceDetailView: View {
                         MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
                     ])
                 }
+            } footer: {
+                if recommendation.facts != nil {
+                    FoursquareAttribution()
+                }
             }
         }
         .navigationTitle(place.name)
@@ -124,6 +128,13 @@ struct PlaceDetailView: View {
 #Preview {
     NavigationStack {
         PlaceDetailView(recommendation: Recommendation.samples[0])
+    }
+    .previewEnvironment()
+}
+
+#Preview("No reviews data") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation(place: Recommendation.samples[0].place))
     }
     .previewEnvironment()
 }

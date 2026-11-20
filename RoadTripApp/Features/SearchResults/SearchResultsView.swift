@@ -14,18 +14,24 @@ struct SearchResultsView: View {
 
     var body: some View {
         List {
-            if case .loading(let status, let found) = model.search.phase {
-                LoadingStatusRow(text: status, isSlow: model.search.isSlow)
-                if found.isEmpty {
-                    ForEach(0..<4, id: \.self) { _ in
-                        RecommendationSkeleton()
+            Section {
+                if case .loading(let status, let found) = model.search.phase {
+                    LoadingStatusRow(text: status, isSlow: model.search.isSlow)
+                    if found.isEmpty {
+                        ForEach(0..<4, id: \.self) { _ in
+                            RecommendationSkeleton()
+                        }
                     }
                 }
-            }
 
-            ForEach(model.search.results) { recommendation in
-                NavigationLink(value: MapHomeViewModel.Route.place(recommendation.place)) {
-                    RecommendationCard(recommendation: recommendation)
+                ForEach(model.search.results) { recommendation in
+                    NavigationLink(value: MapHomeViewModel.Route.place(recommendation.place)) {
+                        RecommendationCard(recommendation: recommendation)
+                    }
+                }
+            } footer: {
+                if model.search.results.contains(where: { $0.facts != nil }) {
+                    FoursquareAttribution()
                 }
             }
         }
@@ -47,9 +53,17 @@ struct SearchResultsView: View {
     }
 }
 
-#Preview {
+#Preview("With reviews data") {
     NavigationStack {
         SearchResultsView()
     }
     .previewEnvironment { $0.search.preview(Recommendation.samples, titled: "Fast Food") }
+}
+
+#Preview("No reviews data") {
+    NavigationStack {
+        SearchResultsView()
+    }
+    .previewEnvironment { $0.search.preview(Recommendation.samples.map { Recommendation(place: $0.place, routeFit: $0.routeFit) },
+                                            titled: "Fast Food") }
 }
