@@ -25,9 +25,24 @@ struct SettingsRepository {
     func save(_ settings: UserSettings) async throws {
         try await SupabaseService.ensureSignedIn()
         let userID = try await client.auth.session.user.id
-        try await client.from("user_settings")
-            .update(settings)
-            .eq("user_id", value: userID)
-            .execute()
+        // A PostgrestError means the database answered no. Any other error means the request didn't get through.
+        do {
+            try await client.from("user_settings")
+                .update(settings)
+                .eq("user_id", value: userID)
+                .execute()
+        } catch is PostgrestError {
+            throw RefusedByDatabase()
+        }
     }
 }
+
+// Everything SettingsStore needs from the server. SettingsRepository is the real one;
+// tests use a fake so they run without a network.
+@MainActor
+protocol SettingsBackend {
+    func load() async throws -> UserSettings
+    func save(_ settings: UserSettings) async throws
+}
+
+extension SettingsRepository: SettingsBackend {}

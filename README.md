@@ -49,6 +49,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | Reviews data from Foursquare: the `place-search` Edge Function searches Foursquare near each search circle (the key stays in a Supabase secret), and `FactsAddingSource` attaches ratings, open now, categories, and tips to the MapKit places that match. Used for ranked food and coffee searches; if Foursquare fails, search works without facts ([backend](#edge-function-place-search)) |
 | Nov 20 | Ask search: type or tap a plain-language ask ("Fun dinner for a group"). The on-device model picks the kind of place, the map search, and your mood words; keyword rules set drive-thru, open now, and the detour limit. An AI judge reads the 10 finalists while their drive times load and says whether each fits, which moves it up or down and can give the card its reason line. The results show what the ask was understood as, and a long typed search offers "Ask instead". Hidden without Apple Intelligence ([details](#ask-search)) |
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
+| Nov 20 | Favorites and Avoid rules in `SettingsStore` (`addFavorite`, `addAvoid`, `remove`): words are trimmed, repeats are dropped the way ranking matches them, adding to one list takes the word out of the other, and each list stops at 20, so a bad word can't block a settings save. A settings change the database refuses is now dropped and the server's copy comes back, the same as saved places, instead of being retried forever ([details](#persistence-whats-stored-where)) |
 
 ### Known limitations
 
@@ -70,6 +71,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - **Moving doesn't reroute.** A trip from Current Location is routed from where you were when it was calculated. It routes again only when the trip changes.
 - **Offline changes sync at set moments.** A place saved with no signal syncs at the next launch, when you return to Search Home, when you tap Retry, or with your next change, not the instant signal returns.
 - **Anonymous login only.** Reinstalling the app on a new phone starts a new, empty account.
+- **Settings save as one row, so the last save wins.** That's fine on one phone. Once sign-in lets one account use two devices, Favorites and Avoid should move to their own table so a word added on one phone isn't lost to a save from the other.
 
 ### Next up
 
@@ -78,7 +80,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Drive time on the place screen's Directions button
 - Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its categories and reasons read well
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
-- A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
+- A Favorites and Avoid section in Settings, using `SettingsStore`'s `addFavorite`, `addAvoid`, `remove`, and `WordListProblem.message`
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
 - Trip summary before you leave
@@ -568,6 +570,7 @@ Unit tests in `RoadTripAppTests` (Cmd+U) use a fake server and a temporary folde
 - Views see saved-places changes through the store, even though the list lives inside `SyncedList`.
 - A visit shows right away and survives a relaunch; offline visit changes send in order once back online.
 - A refused visit is dropped and Supabase's list shows; a refresh keeps still-waiting visits on top.
+- A refused settings change is dropped and Supabase's settings show.
 - Thumbs on a place not visited yet records the visit; visiting again moves it first and keeps its thumbs.
 - An old trip is offered, not loaded, and Resume brings back its items in order with the same IDs.
 - A trip saved in the old `{ waypoints, stops }` format still resumes.
