@@ -25,6 +25,9 @@ final class MapHomeViewModel {
     }
 
     let search: SearchViewModel
+    // Ask search needs Apple Intelligence. Settable so previews and tests can show it either way.
+    var canAsk = AskService.isAvailable
+    static let sampleAsks = ["Food stop on the way", "Fun dinner for a group"]
 
     var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     var detent: PresentationDetent = .peek
@@ -37,6 +40,7 @@ final class MapHomeViewModel {
 
     private var searchTask: Task<Void, Never>?
     private var repeatLastSearch: (() -> Void)?
+    private var typedSearch: String?   // the last typed search, for "Ask instead"
     private let tripSession: TripSession
     private let locationManager: LocationManager
     private let settings: SettingsStore
@@ -99,6 +103,7 @@ final class MapHomeViewModel {
         let intent = SearchIntent(query: category.searchQuery, category: category,
                                   scope: searchScope, preferences: [])
         // A chip is a one-tap ask ("food on the way"), so it uses your preferences.
+        typedSearch = nil
         showResults(intent, titled: category.displayName, ranked: true)
     }
 
@@ -107,12 +112,14 @@ final class MapHomeViewModel {
         guard !text.isEmpty else { return }
         let intent = SearchIntent(query: text, category: nil, scope: searchScope, preferences: [])
         // Typed text is a plain search, like Apple Maps: MapKit's order, nothing hidden.
+        typedSearch = text
         showResults(intent, titled: text, ranked: false)
     }
 
     // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
     func select(_ suggestion: MKLocalSearchCompletion) {
         repeatLastSearch = { [weak self] in self?.select(suggestion) }
+        typedSearch = nil
         searchTask?.cancel()
         path = [.results]
         detent = .medium
@@ -124,6 +131,34 @@ final class MapHomeViewModel {
             }
             frame(found.map(\.place))
         }
+    }
+
+    // The "Ask" row while typing: from two words, so a single name like "Starbucks" just searches.
+    var askableQuery: String? {
+        let text = search.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return canAsk && RankingService.words(text).count >= 2 ? text : nil
+    }
+
+    // A typed search that reads like a request (3+ words) offers to run as an ask.
+    var canAskInstead: Bool {
+        guard canAsk, let typedSearch else { return false }
+        return RankingService.words(typedSearch).count >= 3
+    }
+
+    // A plain-language ask, ranked with your preferences and read by the on-device model.
+    func ask(_ text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canAsk, !text.isEmpty else { return }
+        repeatLastSearch = { [weak self] in self?.ask(text) }
+        typedSearch = nil
+        let scope = searchScope
+        startSearch { search, route, location in
+            await search.ask(text, scope: scope, route: route, from: location)
+        }
+    }
+
+    func askInstead() {
+        if let typedSearch { ask(typedSearch) }
     }
 
     func retrySearch() {
@@ -197,16 +232,21 @@ final class MapHomeViewModel {
 
     private func showResults(_ intent: SearchIntent, titled title: String, ranked: Bool) {
         repeatLastSearch = { [weak self] in self?.showResults(intent, titled: title, ranked: ranked) }
-        let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
-        // From where you are when the trip starts here. A trip from somewhere else is searched
-        // from its own start, since you aren't on it yet.
-        let location = tripSession.startsAtCurrentLocation ? locationManager.currentLocation : nil
+        startSearch { search, route, location in
+            await search.run(intent, titled: title, ranked: ranked, route: route, from: location)
+        }
+    }
 
+    // Every search from the sheet. The route when it's current; your location when the trip starts
+    // there (a trip from somewhere else is searched from its own start, since you aren't on it yet).
+    private func startSearch(_ run: @escaping (SearchViewModel, RouteGeometry?, CLLocationCoordinate2D?) async -> [Recommendation]) {
+        let route = tripSession.isRouteCurrent ? RouteGeometry(polylines: tripSession.legs.map(\.polyline)) : nil
+        let location = tripSession.startsAtCurrentLocation ? locationManager.currentLocation : nil
         searchTask?.cancel()
         path = [.results]
         detent = .medium
         searchTask = Task {
-            let found = await search.run(intent, titled: title, ranked: ranked, route: route, from: location)
+            let found = await run(search, route, location)
             guard !Task.isCancelled else { return }
             frame(found.map(\.place))
         }
@@ -215,6 +255,7 @@ final class MapHomeViewModel {
     private func clearSearch() {
         searchTask?.cancel()
         repeatLastSearch = nil
+        typedSearch = nil
         search.clear()
     }
 

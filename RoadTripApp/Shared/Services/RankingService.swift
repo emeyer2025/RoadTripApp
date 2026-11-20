@@ -8,7 +8,7 @@ import Foundation
 
 // One line of a place's score, so the "why" is built from real numbers.
 struct ScorePart: Equatable {
-    enum Kind { case rating, detour, taste, history, timing, unconfirmed }
+    enum Kind { case rating, detour, taste, history, fit, timing, unconfirmed }
     let kind: Kind
     let points: Double     // negative for `unconfirmed`
     let detail: String     // "9.0/10", "6 min", "BBQ", "you liked it"
@@ -23,7 +23,7 @@ struct RankedPlace: Identifiable {
     var id: Place.ID { recommendation.id }
 
     // "Matches BBQ · you liked another location": the two taste and history parts that earned the most,
-    // for the reason line until on-device AI writes reasons. Rating and detour are left out because the
+    // for the reason line when the AI judge has none. Rating and detour are left out because the
     // card already shows both. Nil when neither scored, so the card shows the address instead.
     var fallbackReason: String? {
         let reasons = parts.enumerated()
@@ -34,6 +34,13 @@ struct RankedPlace: Identifiable {
         guard !reasons.isEmpty else { return nil }
         let line = reasons.joined(separator: " · ")
         return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
+    // The card's reason line: the AI judge's reason when it says the place fits, then a reason the
+    // place already had, then the fallback.
+    var reason: String? {
+        if let judgment = recommendation.judgment, judgment.fit == .yes, let reason = judgment.reason { return reason }
+        return recommendation.reason ?? fallbackReason
     }
 }
 
@@ -55,6 +62,8 @@ struct RankingService {
         static let preference = 10.0
         static let likedPlace = 15.0
         static let likedChain = 5.0         // a thumbs up at another location of the same chain
+        static let fitYes = 15.0            // the AI judge says it fits your mood words
+        static let fitNo = -15.0            // says it doesn't: drops lower, never removed
         static let unconfirmed = -10.0      // each must-have the data can't confirm
     }
 
@@ -116,7 +125,7 @@ struct RankingService {
         if let favorite = settings.favorites.first(where: { Self.matches($0, in: texts) }) {
             parts.append(ScorePart(kind: .taste, points: Points.favorite, detail: favorite))
         }
-        // A word match for now; AI tagging replaces it once it exists.
+        // A word match. In an ask, the AI judge also reads them and adds a fit part below.
         if let preference = intent.preferences.first(where: { Self.matches($0, in: texts) }) {
             parts.append(ScorePart(kind: .taste, points: Points.preference, detail: preference))
         }
@@ -125,6 +134,13 @@ struct RankingService {
             parts.append(ScorePart(kind: .history, points: Points.likedPlace, detail: "you liked it"))
         } else if likedChains.contains(Self.chainName(recommendation.place.name)) {
             parts.append(ScorePart(kind: .history, points: Points.likedChain, detail: "you liked another location"))
+        }
+
+        // Only an ask with mood words is judged; maybe adds nothing.
+        switch recommendation.judgment?.fit {
+        case .yes: parts.append(ScorePart(kind: .fit, points: Points.fitYes, detail: "fits"))
+        case .no: parts.append(ScorePart(kind: .fit, points: Points.fitNo, detail: "doesn't fit"))
+        case .maybe, nil: break
         }
 
         // In `MustHave` order, and once each even if the intent repeats one.

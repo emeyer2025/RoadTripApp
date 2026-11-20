@@ -1,0 +1,303 @@
+//
+//  AskSearchTests.swift
+//  RoadTripAppTests
+//
+
+import MapKit
+import Testing
+@testable import RoadTripApp
+
+private let alongRoute = SearchScope.alongRoute(maxDetourMinutes: 10, avoidTolls: false)
+private let nearby = SearchScope.near(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0),
+                                                         latitudinalMeters: 5_000, longitudinalMeters: 5_000))
+
+private func maxDetour(_ intent: SearchIntent) -> Int? {
+    if case .alongRoute(let minutes, _) = intent.scope { minutes } else { nil }
+}
+
+// One ask and what the keyword rules alone should make of it. `detour` nil means the settings' 10.
+struct AskCase: Sendable, CustomTestStringConvertible {
+    let ask: String
+    let category: PlaceCategory?
+    let search: String
+    var mustHaves: [MustHave] = []
+    var detour: Int? = nil
+
+    var testDescription: String { ask }
+}
+
+let twentyAsks: [AskCase] = [
+    AskCase(ask: "vibey date-night restaurant under 10 min out of the way", category: .restaurant, search: "restaurant", detour: 10),
+    AskCase(ask: "find me a food stop on the way", category: .restaurant, search: "restaurant"),
+    AskCase(ask: "drive-thru chicken sandwich", category: .fastFood, search: "chicken sandwich", mustHaves: [.driveThru]),
+    AskCase(ask: "need gas", category: .gas, search: "gas station"),
+    AskCase(ask: "cheap gas in the next 20 minutes", category: .gas, search: "gas station"),
+    AskCase(ask: "coffee that's open now", category: .coffee, search: "coffee", mustHaves: [.openNow]),
+    AskCase(ask: "a quick bite with a drive thru", category: .fastFood, search: "fast food", mustHaves: [.driveThru]),
+    AskCase(ask: "fun restaurant for my group of friends", category: .restaurant, search: "restaurant"),
+    AskCase(ask: "somewhere healthy for lunch", category: .restaurant, search: "restaurant"),
+    AskCase(ask: "iced latte", category: .coffee, search: "coffee"),
+    AskCase(ask: "bbq within 15 min", category: .restaurant, search: "bbq", detour: 15),
+    AskCase(ask: "kid friendly dinner", category: .restaurant, search: "restaurant"),
+    AskCase(ask: "late night tacos still open", category: .restaurant, search: "tacos", mustHaves: [.openNow]),
+    AskCase(ask: "fill up the tank", category: .gas, search: "gas station"),
+    AskCase(ask: "espresso and a pastry", category: .coffee, search: "coffee"),
+    AskCase(ask: "burger and fries no more than 5 minutes off route", category: .fastFood, search: "burger", detour: 5),
+    AskCase(ask: "breakfast spot", category: .restaurant, search: "breakfast"),
+    AskCase(ask: "sushi place for a date", category: .restaurant, search: "sushi"),
+    AskCase(ask: "drive through coffee", category: .coffee, search: "coffee", mustHaves: [.driveThru]),
+    AskCase(ask: "best pizza around", category: .restaurant, search: "pizza"),
+]
+
+struct AskParserTests {
+    @Test(arguments: twentyAsks)
+    func rulesReadTheAsk(_ expected: AskCase) {
+        let intent = AskService.intent(for: expected.ask, answer: nil, scope: alongRoute)
+        #expect(intent.category == expected.category)
+        #expect(intent.query == expected.search)
+        #expect(intent.mustHaves == expected.mustHaves)
+        #expect(maxDetour(intent) == (expected.detour ?? 10))
+        #expect(intent.preferences.isEmpty)   // mood words only come from the model
+        #expect(intent.request == expected.ask)
+    }
+
+    @Test func aDetourLimitOnlyAppliesAlongARoute() {
+        let intent = AskService.intent(for: "bbq within 15 min", answer: nil, scope: nearby)
+        #expect(maxDetour(intent) == nil)
+    }
+
+    @Test func minutesOutsideOneToSixtyAreIgnored() {
+        #expect(AskParser.maxDetour(in: "pizza under 0 min") == nil)
+        #expect(AskParser.maxDetour(in: "pizza within 90 minutes") == nil)
+        #expect(AskParser.maxDetour(in: "a 5-minute detour") == 5)
+    }
+
+    @Test func avoidTollsIsKept() {
+        let intent = AskService.intent(for: "bbq within 15 min", answer: nil,
+                                       scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: true))
+        guard case .alongRoute(15, true) = intent.scope else {
+            Issue.record("expected a 15-minute limit that still avoids tolls")
+            return
+        }
+    }
+}
+
+// The same asks through the on-device model. Only runs with Apple Intelligence (the iOS 27.2 simulator
+// with Apple Intelligence on in the Mac's System Settings). Must-haves and the detour always come from
+// the rules. Fast Food and Restaurant count as each other, since that split is a judgment call; map
+// words and mood words can vary, so only their shape is checked.
+@Suite(.enabled(if: AskService.isAvailable))
+struct AskModelTests {
+    @Test(arguments: twentyAsks)
+    func modelReadsTheAsk(_ expected: AskCase) async {
+        let intent = await AskService().intent(for: expected.ask, scope: alongRoute)
+        let food: Set<PlaceCategory?> = [.fastFood, .restaurant]
+        #expect(intent.category == expected.category || (food.contains(intent.category) && food.contains(expected.category)))
+        #expect(intent.mustHaves == expected.mustHaves)
+        #expect(maxDetour(intent) == (expected.detour ?? 10))
+        #expect((1...3).contains(intent.query.split(separator: " ").count))
+        #expect(intent.preferences.count <= 4)
+    }
+
+    @Test func moodWordsAreKept() async {
+        let intent = await AskService().intent(for: "fun restaurant for my group of friends", scope: alongRoute)
+        #expect(!intent.preferences.isEmpty)
+    }
+}
+
+struct AskAnswerTests {
+    private func answer(_ category: String = "restaurant", words: String = "pizza", _ preferences: [String] = []) -> AskAnswer {
+        AskAnswer(category: category, searchWords: words, preferences: preferences)
+    }
+
+    @Test func onlyKnownCategoriesCount() {
+        #expect(answer("fastFood").placeCategory == .fastFood)
+        #expect(answer("none").placeCategory == nil)
+        #expect(answer("pharmacy").placeCategory == nil)
+    }
+
+    @Test func searchWordsAreCappedAtThree() {
+        #expect(answer(words: "  really good korean bbq ").cleanSearchWords == "really good korean")
+        #expect(answer(words: "   ").cleanSearchWords == nil)
+    }
+
+    @Test func emptySearchWordsLetTheRulesPick() {
+        let intent = AskService.intent(for: "best pizza around", answer: answer(words: " "), scope: alongRoute)
+        #expect(intent.query == "pizza")
+    }
+
+    @Test func preferencesAreCleanedUp() {
+        let messy = answer(words: "restaurant", [" Fun ", "fun", "", String(repeating: "a", count: 51), "Restaurant",
+                                                 "drive-thru", "under 10 min", "cozy", "quiet", "loud", "cheap"])
+        #expect(messy.cleanPreferences == ["Fun", "cozy", "quiet", "loud"])
+    }
+
+    @Test func noCategoryFromTheModelFallsBackToTheRules() {
+        let intent = AskService.intent(for: "fill up the tank", answer: answer("none", words: "gas"), scope: alongRoute)
+        #expect(intent.category == .gas)
+        #expect(intent.query == "gas")
+    }
+
+    @Test func mustHavesAndDetourNeverComeFromTheModel() {
+        let intent = AskService.intent(for: "fun pizza under 5 min",
+                                       answer: answer(words: "pizza", ["fun", "drive-thru", "open now"]),
+                                       scope: alongRoute)
+        #expect(intent.mustHaves.isEmpty)
+        #expect(intent.preferences == ["fun"])
+        #expect(maxDetour(intent) == 5)
+    }
+}
+
+struct SearchIntentSummaryTests {
+    @Test func summaryReadsLikeTheAsk() {
+        let intent = SearchIntent(query: "restaurant", category: .restaurant, scope: alongRoute,
+                                  preferences: ["date night", "vibey"], mustHaves: [.driveThru])
+        #expect(intent.summary == "Restaurant · up to 10 min · date night, vibey · Drive-thru")
+    }
+
+    @Test func summaryNamesTheDishAndHasNoDetourNearby() {
+        let intent = SearchIntent(query: "bbq", category: .restaurant, scope: nearby, preferences: [])
+        #expect(intent.summary == "Restaurant · bbq")
+    }
+}
+
+struct VibeJudgeTests {
+    private let funDinner = SearchIntent(query: "restaurant", category: .restaurant, scope: alongRoute,
+                                         preferences: ["fun", "good for groups"], request: "Fun dinner for a group")
+    private let pig = Recommendation(
+        place: Place(id: "pig", name: "Smoky Pig", category: .restaurant,
+                     coordinate: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)),
+        facts: PlaceFacts(foursquareID: "fsq-pig", categories: ["BBQ Joint"],
+                          tips: ["Huge tables, great for groups", String(repeating: "x", count: 150),
+                                 "Loud on weekends", "fourth tip"]))
+    private let barn = Recommendation(
+        place: Place(id: "barn", name: "Burger Barn", category: .restaurant,
+                     coordinate: CLLocationCoordinate2D(latitude: 35.91, longitude: -79.0)))
+
+    @Test func promptListsEachPlaceByNumberWithItsFacts() {
+        let prompt = ModelVibeJudge.prompt(for: funDinner, places: [pig, barn])
+        #expect(prompt.contains("Request: Fun dinner for a group"))
+        #expect(prompt.contains("Looking for: fun, good for groups"))
+        #expect(prompt.contains("1. Smoky Pig"))
+        #expect(prompt.contains("Kind: BBQ Joint"))
+        #expect(prompt.contains("Tip: \"Huge tables, great for groups\""))
+        #expect(!prompt.contains(String(repeating: "x", count: 101)))   // 100 characters per tip
+        #expect(!prompt.contains("fourth tip"))                           // 3 tips at most
+        #expect(prompt.contains("2. Burger Barn"))
+        #expect(prompt.contains("Kind: Restaurant"))                      // ours, when Foursquare has none
+    }
+
+    @Test func verdictsMapBackToPlaces() {
+        let judgments = ModelVibeJudge.judgments(from: [
+            JudgeVerdict(number: 1, fit: "yes", reason: "Huge tables for groups"),
+            JudgeVerdict(number: 2, fit: "no", reason: "Burgers to go"),        // no facts to back it up
+            JudgeVerdict(number: 3, fit: "yes", reason: "There is no third place"),
+            JudgeVerdict(number: 1, fit: "no", reason: "A second answer for 1"),
+        ], places: [pig, barn])
+        #expect(judgments.count == 2)
+        #expect(judgments["pig"] == Judgment(fit: .yes, reason: "Huge tables for groups"))
+        #expect(judgments["barn"] == Judgment(fit: .no, reason: nil))
+    }
+
+    @Test func badFitWordIsDropped() {
+        let judgments = ModelVibeJudge.judgments(from: [JudgeVerdict(number: 1, fit: "sure", reason: "Huge tables")],
+                                                 places: [pig])
+        #expect(judgments.isEmpty)
+    }
+
+    private static let facts = ["BBQ Joint", "Huge tables, great for groups", "Loud on weekends"]
+
+    @Test(arguments: ["", String(repeating: "Huge tables ", count: 7), "Rated 9.1 by locals with huge tables",
+                      "Huge tables 5 minutes off the highway", "Huge tables since 1952", "Great place for dinner"])
+    func ungroundedReasonsAreRejected(_ reason: String) {
+        #expect(!ModelVibeJudge.isGrounded(reason, in: Self.facts))
+    }
+
+    @Test(arguments: ["Big table for groups", "Loud BBQ joint"])
+    func groundedReasonsPass(_ reason: String) {
+        #expect(ModelVibeJudge.isGrounded(reason, in: Self.facts))
+    }
+
+    @Test func noModelCallWithoutMoodWords() async {
+        let chip = SearchIntent(query: "restaurant", category: .restaurant, scope: alongRoute, preferences: [])
+        #expect(!ModelVibeJudge.needsModel(for: chip, places: [pig]))
+        #expect(!ModelVibeJudge.needsModel(for: funDinner, places: []))
+        #expect(ModelVibeJudge.needsModel(for: funDinner, places: [pig]))
+        #expect(await ModelVibeJudge(usesModel: true).judge(chip, places: [pig]).isEmpty)
+    }
+}
+
+struct FitRankingTests {
+    private let funDinner = SearchIntent(query: "restaurant", category: .restaurant, scope: alongRoute,
+                                         preferences: ["fun"])
+
+    private func place(_ name: String, _ judgment: Judgment?) -> Recommendation {
+        Recommendation(place: Place(id: name, name: name, category: .restaurant,
+                                    coordinate: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)),
+                       routeFit: RouteFit(detourMinutes: 5, milesAhead: 10),
+                       facts: PlaceFacts(foursquareID: "fsq-\(name)", isOpenNow: true, categories: ["BBQ Joint"]),
+                       judgment: judgment)
+    }
+
+    @Test func fitAddsOrTakesPointsButNeverRemoves() {
+        let ranked = RankingService().rank([place("Nope", Judgment(fit: .no)), place("None", nil),
+                                            place("Maybe", Judgment(fit: .maybe)), place("Fits", Judgment(fit: .yes))],
+                                           intent: funDinner, settings: UserSettings(), feedback: [])
+        #expect(ranked.map(\.id) == ["Fits", "Maybe", "None", "Nope"])   // Maybe and None tie; ID breaks it
+        let score = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.score) })
+        #expect(score["Fits"]! - score["None"]! == RankingService.Points.fitYes)
+        #expect(score["Maybe"] == score["None"])
+        #expect(score["Nope"]! - score["None"]! == RankingService.Points.fitNo)
+    }
+
+    @Test func judgeReasonWinsOnlyWhenItFits() {
+        var settings = UserSettings()
+        settings.favorites = ["BBQ"]
+        let ranked = RankingService().rank([place("A", Judgment(fit: .yes, reason: "Huge tables")),
+                                            place("B", Judgment(fit: .no, reason: "Too quiet")),
+                                            place("C", Judgment(fit: .maybe, reason: "Hard to say")),
+                                            place("D", Judgment(fit: .yes))],
+                                           intent: funDinner, settings: settings, feedback: [])
+        let reason = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.reason) })
+        #expect(reason["A"] == "Huge tables")
+        #expect(reason["B"] == "Matches BBQ")
+        #expect(reason["C"] == "Matches BBQ")
+        #expect(reason["D"] == "Matches BBQ")
+    }
+}
+
+@MainActor
+struct SearchAskTests {
+    let search: SearchViewModel
+
+    init() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "test-\(UUID().uuidString)")
+        search = SearchViewModel(settings: SettingsStore(defaults: UserDefaults(suiteName: "test-\(UUID().uuidString)")!),
+                                 feedback: FeedbackStore(repository: NoFeedbackBackend(), directory: folder))
+        search.asker.usesModel = false
+    }
+
+    // No route given, so the search fails right away without a network call; the summary is already set.
+    @Test func anAskShowsWhatItUnderstood() async {
+        _ = await search.ask("best pizza around", scope: alongRoute, route: nil, from: nil)
+        #expect(search.summary == "Restaurant · pizza · up to 10 min")
+        #expect(search.title == "best pizza around")
+        guard case .failed = search.phase else {
+            Issue.record("expected the no-route failure")
+            return
+        }
+    }
+
+    @Test func onlyAsksHaveASummary() async {
+        _ = await search.ask("best pizza around", scope: alongRoute, route: nil, from: nil)
+        let chip = SearchIntent(query: "restaurant", category: .restaurant, scope: alongRoute, preferences: [])
+        _ = await search.run(chip, titled: "Restaurant", ranked: true, route: nil, from: nil)
+        #expect(search.summary == nil)
+    }
+
+    @Test func clearingRemovesTheSummary() async {
+        _ = await search.ask("best pizza around", scope: alongRoute, route: nil, from: nil)
+        search.clear()
+        #expect(search.summary == nil)
+    }
+}

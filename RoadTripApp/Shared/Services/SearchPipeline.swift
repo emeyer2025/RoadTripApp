@@ -39,8 +39,8 @@ protocol DriveTimer {
 
 extension RouteService: DriveTimer {}
 
-// Reads each finalist against what the search asked for (Task 4). Runs while drive times load,
-// so the on-device model adds no wait. Ranking doesn't score judgments yet; Task 4 adds that.
+// Reads each finalist against what the search asked for. Runs while drive times load, so the
+// on-device model adds no wait along a route. RankingService turns the fit into points.
 protocol VibeJudge {
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment]
 }
@@ -51,7 +51,7 @@ struct Judgment: Equatable {
     var reason: String? = nil
 }
 
-// Until Task 4: no judgments.
+// No judgments: for tests, or a search that shouldn't use the model.
 struct NoJudge: VibeJudge {
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment] { [:] }
 }
@@ -78,7 +78,7 @@ struct SearchPipeline {
 
     var source: any PlaceSource = MapKitPlaceSource()
     var driveTimer: any DriveTimer = RouteService()
-    var judge: any VibeJudge = NoJudge()
+    var judge: any VibeJudge = ModelVibeJudge()   // skips itself without Apple Intelligence or mood words
     private let ranking = RankingService()
     private let placeSearch = PlaceSearchService()
 
