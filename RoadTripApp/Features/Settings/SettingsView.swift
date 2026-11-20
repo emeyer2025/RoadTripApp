@@ -10,6 +10,7 @@ import SwiftUI
 // App-wide preferences.
 struct SettingsView: View {
     @Environment(SettingsStore.self) private var store
+    @Environment(FeedbackStore.self) private var feedback
 
     var body: some View {
         @Bindable var store = store
@@ -18,6 +19,24 @@ struct SettingsView: View {
                 RetryRow(message: message) {
                     Task { await store.load() }
                 }
+            }
+
+            // Visits tune ranked searches the way Favorites and Avoid do, so they're kept with them
+            // here instead of on Search Home. Tapping a place closes Settings and shows it on the map.
+            Section {
+                NavigationLink {
+                    VisitedPlacesView()
+                } label: {
+                    LabeledContent {
+                        if !feedback.newestFirst.isEmpty {
+                            Text("\(feedback.newestFirst.count)")
+                        }
+                    } label: {
+                        Label("Visited Places", systemImage: "checkmark.circle")
+                    }
+                }
+            } footer: {
+                Text("👍 moves a place up in chips and asks. 👎 hides it.")
             }
 
             Section("Stops") {
