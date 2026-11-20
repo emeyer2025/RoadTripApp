@@ -22,7 +22,6 @@ final class MapHomeViewModel {
         case results
         case place(Place)          // the place itself, so the screen keeps working if it's unsaved
         case tripPlanner
-        case visited               // places you've been, with your thumbs
     }
 
     let search: SearchViewModel
@@ -93,8 +92,9 @@ final class MapHomeViewModel {
         search.found.contains { $0.id == place.id } ? search.mustHaves : []
     }
 
-    // Opens a place that isn't a search result, like a saved place.
+    // Opens a place that isn't a search result, like a saved or visited place.
     func show(_ place: Place) {
+        isShowingSettings = false   // a visited place tapped in Settings shows on the map
         path = [.place(place)]
         detent = .medium
         frame([place])
@@ -166,12 +166,14 @@ final class MapHomeViewModel {
         repeatLastSearch?()
     }
 
-    // MARK: - Visited places
+    // MARK: - Settings
 
-    // The Visited row on Search Home: the list, at least partway up so it shows.
-    func openVisited() {
-        path.append(.visited)
-        if detent == .peek { detent = .medium }
+    // The Settings sheet from the profile button. Kept here, not in the view, so show(_:) can close it
+    // when you tap a place in Visited Places, which lives in Settings.
+    var isShowingSettings = false
+
+    func openSettings() {
+        isShowingSettings = true
     }
 
     // MARK: - Trip planning. Every change to `path` and `detent` for the planner happens here.

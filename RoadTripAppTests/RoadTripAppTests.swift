@@ -793,11 +793,14 @@ struct MapHomeTripTests {
         #expect(model.detent == .medium)
     }
 
-    @Test func visitedRowOpensTheListPartwayUp() {
+    // Visited Places lives in the Settings sheet; tapping a place there has to close it to show the place.
+    @Test func showingAPlaceClosesSettings() {
         let model = mapHome(session())
-        model.openVisited()
-        #expect(model.path == [.visited])
-        #expect(model.detent == .medium)
+        model.openSettings()
+        #expect(model.isShowingSettings)
+        model.show(place("Sheetz"))
+        #expect(!model.isShowingSettings)
+        #expect(model.path == [.place(place("Sheetz"))])
     }
 }
 
