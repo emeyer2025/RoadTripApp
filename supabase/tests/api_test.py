@@ -10,7 +10,8 @@ Reads the project URL and publishable key from RoadTripApp/App/Secrets.swift
 It signs in two anonymous test users, then checks that sign-up creates their rows,
 that places save, load, and pin correctly, that favorites and avoid lists save, that visits
 record with a thumbs up, down, or none, that each user can only see and change their own
-data, and that bad data is rejected. It removes the saved places and visits it creates at
+data, that bad data is rejected, and that the place-search Edge Function answers only
+signed-in users. It removes the saved places and visits it creates at
 the end. Set KEEP_DATA=1 to leave them in the database so you can look at them.
 """
 
@@ -270,6 +271,29 @@ check("signed-out requests cannot save a place", status in (401, 403), f"{status
 
 status = record_visit(None, sheetz)
 check("signed-out requests cannot record a visit", status in (401, 403), f"{status}")
+
+# ── place-search Edge Function (Foursquare) ──
+# Chapel Hill, NC. This makes one real (paid) Foursquare search.
+search = {"query": "restaurant", "latitude": 35.9132, "longitude": -79.0558, "radius": 3000}
+status, body = request("POST", "/functions/v1/place-search", body=search)
+check("signed-out requests cannot call place-search", status == 401, f"{status} {body}")
+
+status, body = request("POST", "/functions/v1/place-search", token_a, body={**search, "radius": 0})
+check("place-search refuses a bad request", status == 400, f"{status} {body}")
+
+status, body = request("POST", "/functions/v1/place-search", token_a, body=search)
+places = (body or {}).get("places") if isinstance(body, dict) else None
+check("place-search finds restaurants for a signed-in user", status == 200 and isinstance(places, list) and len(places) > 0,
+      f"{status} {body}")
+if places:
+    facts = [p["facts"] for p in places]
+    check("each place has a Foursquare ID, a position, and its facts",
+          all(p["facts"]["foursquare_id"] and isinstance(p["latitude"], (int, float)) for p in places), f"{places[0]}")
+    # Not pass/fail: what Foursquare actually sends decides what the app can show.
+    print(f"      {len(places)} places: {sum(f['rating'] is not None for f in facts)} with a rating, "
+          f"{sum(f['is_open_now'] is not None for f in facts)} with open now, "
+          f"{sum(bool(f['tips']) for f in facts)} with tips, "
+          f"{sum(f['has_drive_thru'] is not None for f in facts)} with drive-thru")
 
 # ── Clean up ──
 if os.environ.get("KEEP_DATA") == "1":

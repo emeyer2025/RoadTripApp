@@ -39,6 +39,13 @@ final class SearchViewModel {
 
     private let completer = SearchCompleter()
     private let pipeline = SearchPipeline()
+    // Ranked food and coffee searches add Foursquare's facts (ratings, open now, tips). Gas skips them:
+    // the reviews aren't worth a paid call. Typed searches stay plain MapKit.
+    private let pipelineWithFacts: SearchPipeline = {
+        var pipeline = SearchPipeline()
+        pipeline.source = FactsAddingSource()
+        return pipeline
+    }()
     private let ranking = RankingService()
     private let settings: SettingsStore
     private let feedback: FeedbackStore
@@ -84,9 +91,10 @@ final class SearchViewModel {
              from location: CLLocationCoordinate2D?) async -> [Recommendation] {
         // A snapshot for choosing which places get a drive time; `results` keeps ranking live after that.
         let inputs = ranked ? RankingInputs(settings: settings.settings, feedback: feedback.visits) : nil
-        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { pipeline, onProgress in
-            try await pipeline.recommendations(for: intent, rankedWith: inputs, route: route, from: location,
-                                               onProgress: onProgress)
+        let chosen = ranked && intent.category != .gas ? pipelineWithFacts : pipeline
+        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { _, onProgress in
+            try await chosen.recommendations(for: intent, rankedWith: inputs, route: route, from: location,
+                                             onProgress: onProgress)
         }
         return self.ranked(found)
     }
