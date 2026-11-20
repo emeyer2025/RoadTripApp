@@ -45,6 +45,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line ([details](#ranking-how-places-are-scored)) |
 | Nov 17 | Reviews data on result cards, shown with sample data until Foursquare is connected: the rating ("★ 9.1/10"), a tag for each must-have the search asked for ("Drive-thru", or "Drive-thru: not confirmed" in gray), reasons that stop at two lines, and "Powered by Foursquare" on Search Results and Place Detail when a place has reviews data ([components](#shared-components)) |
 | Nov 20 | Category chips are ranked with your Favorites, Avoid list, and thumbs, and show a reason line ("Matches BBQ · you liked another location"). Typed searches stay like Apple Maps. The list updates as soon as a Favorite, Avoid word, or thumbs changes ([details](#ranking-how-places-are-scored)) |
+| Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 
 ### Known limitations
 
@@ -67,8 +68,8 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- AI search, the app's main feature: ask in plain language ("a restaurant with a fun vibe for my group of friends", "a food stop on the way"), turned into a `SearchIntent` on the device and ranked with your preferences (`SearchViewModel.run(_:titled:ranked: true, ...)`), with a one-line reason for each of the top 3. Typed searches stay plain
-- Reviews data (ratings, hours, drive-thru) through a Supabase Edge Function, if Foursquare passes its data check
+- Reviews data (ratings, hours, drive-thru, tips) through a Supabase Edge Function that searches Foursquare near the route's search circles, as a `PlaceSource` for food and coffee searches that use your preferences, with MapKit as the backup. Check Foursquare's pricing for rating, tips, and hours first
+- AI search, the app's main feature: ask in plain language ("a restaurant with a fun vibe for my group of friends", "a food stop on the way"). The on-device model reads the ask into a `SearchIntent` (keyword rules set drive-thru, open now, and the detour limit), and a `VibeJudge` reads the finalists while their drive times load: fits or not, plus a one-line reason from facts it was given. The fit becomes a points part in `RankingService`. Typed searches stay plain
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
 - Sign in with Apple, keeping the same account
@@ -123,7 +124,7 @@ RoadTripApp/
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
     │                          SavedPlace, SearchIntent, UserSettings, TripItem
     ├── Services/              TripSession, SavedPlacesStore, RouteService, PlaceSearchService,
-    │                          RecommendationService, SearchCompleter, LocationManager,
+    │                          SearchPipeline, SearchCompleter, LocationManager,
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
     │                          SettingsStore, SyncedList, RefusedByDatabase,
     │                          FeedbackRepository, FeedbackStore, PlaceRecord,
@@ -423,6 +424,15 @@ The total is kept between 0 and 100. Today the best possible score is 90, since 
 **Matching words.** Favorites, Avoid, and preferences match a whole word or phrase in the place's name or in any one of its Foursquare categories. Case, accents, and punctuation don't matter. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". Plurals don't match ("Burgers" vs. "Burger Joint"). Preferences use the same word match until AI tagging replaces it, so vibe words like "date night" rarely match yet.
 
 **Chains.** A place's chain is its name before " – " or " - ", so "Chick-fil-A – Eastgate" and "Chick-fil-A – Hillsborough" are the same chain.
+
+### Two rounds of ranking
+
+Along a route, MapKit allows only about 10 drive-time requests per search, so `SearchPipeline` can't time every place it finds. For a ranked search it ranks twice:
+
+1. **Before drive times.** Every place within 5 km of the road is ranked with a guessed detour: there and back in a straight line, 1.3× for real roads, at 30 mph (`SearchPipeline.estimatedDetour`). Your rules remove places first, so they never use a request. The best 10 get a real drive time. The guess is generous, so a place whose guess is over your max detour would be over for real too.
+2. **On screen.** `SearchViewModel.results` ranks again with the real detours, live, so a change you make while looking updates the list.
+
+A typed search skips round 1 and times the 10 places nearest the road, as before.
 
 ### 3. Ordered
 

@@ -14,6 +14,7 @@ struct Recommendation: Identifiable {
     var reason: String? = nil       // why it was picked; nil until AI ranking writes one
     var facts: PlaceFacts? = nil    // from the reviews service; nil until it answers or if it has no match
     var isCheckingFit = false       // found, but its drive time is still loading
+    var judgment: Judgment? = nil   // how well it fits an ask, from the on-device model (Task 4)
 
     var id: Place.ID { place.id }
     // Hours only come from the reviews service; MapKit search doesn't give us any.

@@ -38,7 +38,7 @@ final class SearchViewModel {
     var timeoutAfter: Duration = .seconds(30)
 
     private let completer = SearchCompleter()
-    private let service = RecommendationService()
+    private let pipeline = SearchPipeline()
     private let ranking = RankingService()
     private let settings: SettingsStore
     private let feedback: FeedbackStore
@@ -82,15 +82,18 @@ final class SearchViewModel {
              ranked: Bool,
              route: RouteGeometry?,
              from location: CLLocationCoordinate2D?) async -> [Recommendation] {
-        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { service, onProgress in
-            try await service.recommendations(for: intent, route: route, from: location, onProgress: onProgress)
+        // A snapshot for choosing which places get a drive time; `results` keeps ranking live after that.
+        let inputs = ranked ? RankingInputs(settings: settings.settings, feedback: feedback.visits) : nil
+        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { pipeline, onProgress in
+            try await pipeline.recommendations(for: intent, rankedWith: inputs, route: route, from: location,
+                                               onProgress: onProgress)
         }
         return self.ranked(found)
     }
 
     func run(_ suggestion: MKLocalSearchCompletion) async -> [Recommendation] {
-        await load(titled: suggestion.title) { service, _ in
-            try await service.recommendations(for: suggestion)
+        await load(titled: suggestion.title) { pipeline, _ in
+            try await pipeline.recommendations(for: suggestion)
         }
     }
 
@@ -105,7 +108,7 @@ final class SearchViewModel {
     // A cancelled or timed-out search returns nothing and leaves `phase` alone.
     func load(titled title: String,
               rankedBy intent: SearchIntent? = nil,
-              _ fetch: (RecommendationService, @escaping @MainActor (SearchProgress) -> Void) async throws -> [Recommendation]) async -> [Recommendation] {
+              _ fetch: (SearchPipeline, @escaping @MainActor (SearchProgress) -> Void) async throws -> [Recommendation]) async -> [Recommendation] {
         let id = finishLoading()
         self.title = title
         rankedBy = intent
@@ -120,7 +123,7 @@ final class SearchViewModel {
         }
 
         do {
-            let found = try await fetch(service) { [weak self] progress in
+            let found = try await fetch(pipeline) { [weak self] progress in
                 guard let self, self.loadID == id else { return }
                 self.phase = .loading(status: progress.status, found: progress.found)
             }
