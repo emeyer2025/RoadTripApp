@@ -9,8 +9,8 @@ import MapKit
 import Observation
 
 // Runs searches and holds their results. Where the sheet goes and what the camera shows stay in MapHomeViewModel.
-// A typed search keeps MapKit's order, like Apple Maps. A search that asks for something (a chip now,
-// a plain-language request once AI search exists) is ranked with your Favorites, Avoid list, and thumbs.
+// A typed search keeps MapKit's order, like Apple Maps. A search that asks for something (a chip, or a
+// plain-language ask) is ranked with your Favorites, Avoid list, and thumbs.
 @MainActor
 @Observable
 final class SearchViewModel {
@@ -30,12 +30,16 @@ final class SearchViewModel {
     private(set) var title = ""
     // What the results are ranked against. Nil keeps MapKit's order.
     private(set) var rankedBy: SearchIntent?
+    // What an ask was understood as, shown under the title. Nil for chips and typed searches.
+    private(set) var summary: String?
     private(set) var phase: Phase = .idle
     private(set) var isSlow = false
 
     // How long before the screen admits it's slow, then gives up.
     var slowAfter: Duration = .seconds(5)
     var timeoutAfter: Duration = .seconds(30)
+    // Reads asks. Settable so tests can use the rules alone.
+    var asker = AskService()
 
     private let completer = SearchCompleter()
     private let pipeline = SearchPipeline()
@@ -87,16 +91,31 @@ final class SearchViewModel {
     func run(_ intent: SearchIntent,
              titled title: String,
              ranked: Bool,
+             summary: String? = nil,
              route: RouteGeometry?,
              from location: CLLocationCoordinate2D?) async -> [Recommendation] {
         // A snapshot for choosing which places get a drive time; `results` keeps ranking live after that.
         let inputs = ranked ? RankingInputs(settings: settings.settings, feedback: feedback.visits) : nil
         let chosen = ranked && intent.category != .gas ? pipelineWithFacts : pipeline
-        let found = await load(titled: title, rankedBy: ranked ? intent : nil) { _, onProgress in
+        let found = await load(titled: title, rankedBy: ranked ? intent : nil, summary: summary) { _, onProgress in
             try await chosen.recommendations(for: intent, rankedWith: inputs, route: route, from: location,
                                              onProgress: onProgress)
         }
         return self.ranked(found)
+    }
+
+    // A plain-language ask: the model reads it into an intent, then it runs as a ranked search.
+    func ask(_ text: String, scope: SearchScope, route: RouteGeometry?,
+             from location: CLLocationCoordinate2D?) async -> [Recommendation] {
+        let id = finishLoading()
+        title = text
+        rankedBy = nil
+        summary = nil
+        phase = .loading(status: "Understanding your ask…", found: [])
+        // Not under the watchdog: AskService has its own 8-second limit and falls back to keyword rules.
+        let intent = await asker.intent(for: text, scope: scope)
+        guard loadID == id, !Task.isCancelled else { return [] }
+        return await run(intent, titled: text, ranked: true, summary: intent.summary, route: route, from: location)
     }
 
     func run(_ suggestion: MKLocalSearchCompletion) async -> [Recommendation] {
@@ -109,6 +128,7 @@ final class SearchViewModel {
         query = ""
         title = ""
         rankedBy = nil
+        summary = nil
         phase = .idle
         finishLoading()
     }
@@ -116,10 +136,12 @@ final class SearchViewModel {
     // A cancelled or timed-out search returns nothing and leaves `phase` alone.
     func load(titled title: String,
               rankedBy intent: SearchIntent? = nil,
+              summary: String? = nil,
               _ fetch: (SearchPipeline, @escaping @MainActor (SearchProgress) -> Void) async throws -> [Recommendation]) async -> [Recommendation] {
         let id = finishLoading()
         self.title = title
         rankedBy = intent
+        self.summary = summary
         phase = .loading(status: "Searching…", found: [])
         watchdog = Task { [weak self, slowAfter, timeoutAfter] in
             try? await Task.sleep(for: slowAfter)
@@ -160,7 +182,7 @@ final class SearchViewModel {
         return ranking.rank(found, intent: rankedBy, settings: settings.settings, feedback: feedback.visits)
             .map { ranked in
                 var recommendation = ranked.recommendation
-                recommendation.reason = recommendation.reason ?? ranked.fallbackReason   // an AI reason, once one exists, wins
+                recommendation.reason = ranked.reason   // the AI judge's, when it says the place fits
                 return recommendation
             }
     }
@@ -178,9 +200,11 @@ final class SearchViewModel {
 #if DEBUG
 extension SearchViewModel {
     // Lets previews show results without a network search.
-    func preview(_ recommendations: [Recommendation], titled title: String, rankedBy intent: SearchIntent? = nil) {
+    func preview(_ recommendations: [Recommendation], titled title: String, rankedBy intent: SearchIntent? = nil,
+                 summary: String? = nil) {
         self.title = title
         rankedBy = intent
+        self.summary = summary
         phase = .loaded(recommendations)
     }
 }
