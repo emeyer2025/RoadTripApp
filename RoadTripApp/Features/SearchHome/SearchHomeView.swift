@@ -35,6 +35,19 @@ struct SearchHomeView: View {
                     }
                 }
 
+                // Above Saved Places, so a long saved list doesn't push it out of sight.
+                Section {
+                    Button(action: model.openVisited) {
+                        LabeledContent {
+                            if !feedback.newestFirst.isEmpty {
+                                Text("\(feedback.newestFirst.count)").foregroundStyle(.secondary)
+                            }
+                        } label: {
+                            Label("Visited", systemImage: "checkmark.circle")
+                        }
+                    }
+                }
+
                 SavedPlacesSection()
             } else {
                 // Return still runs a plain search; asking is this row.

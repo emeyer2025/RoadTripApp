@@ -50,6 +50,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | Ask search: type or tap a plain-language ask ("Fun dinner for a group"). The on-device model picks the kind of place, the map search, and your mood words; keyword rules set drive-thru, open now, and the detour limit. An AI judge reads the 10 finalists while their drive times load and says whether each fits, which moves it up or down and can give the card its reason line. The results show what the ask was understood as, and a long typed search offers "Ask instead". Hidden without Apple Intelligence ([details](#ask-search)) |
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 | Nov 20 | Favorites and Avoid rules in `SettingsStore` (`addFavorite`, `addAvoid`, `remove`): words are trimmed, repeats are dropped the way ranking matches them, adding to one list takes the word out of the other, and each list stops at 20, so a bad word can't block a settings save. A settings change the database refuses is now dropped and the server's copy comes back, the same as saved places, instead of being retried forever ([details](#persistence-whats-stored-where)) |
+| Nov 20 | A Visited row on Search Home (with a count once there are visits) opens a placeholder Visited screen, so the Visited list can be built in its own folder, `Features/Visited/` |
 
 ### Known limitations
 
@@ -79,7 +80,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
 - Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its categories and reasons read well
-- A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
+- A "Been here? 👍 👎" control on Place Detail and the Visited list, filling in `Features/Visited/VisitedPlacesView` (already reachable from Search Home), using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings, using `SettingsStore`'s `addFavorite`, `addAvoid`, `remove`, and `WordListProblem.message`
 - Sign in with Apple, keeping the same account
 - Onboarding and a location permission explainer
@@ -125,6 +126,7 @@ RoadTripApp/
 │   ├── TripPlanner/           The trip as one list: start, stops, final destination
 │   ├── DestinationSearch/     Search-as-you-type for a destination
 │   ├── SavedPlaces/           Saved places section in the sheet
+│   ├── Visited/               Places you've been, with thumbs (placeholder for now)
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
