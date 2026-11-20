@@ -11,6 +11,7 @@ An iOS app (SwiftUI + MapKit) for finding food, gas, and other stops along the w
 **What you can do:**
 
 - **Search** with category chips (Gas, Coffee, Fast Food, Restaurant) or by typing anything, with suggestions as you type. Results show as cards and as pins on the map.
+- **Ask in plain language** ("a fun dinner for my group", "food stop on the way, drive-thru, under 10 min"). The on-device model reads the ask, your Favorites, Avoid list, and thumbs rank the results, and each card can say why it fits. Needs Apple Intelligence ([details](#ask-search)).
 - **Search along your route.** With a trip planned, results come from the next ~60 miles of road and only include stops within your max detour. Each one shows its detour time and how many miles ahead it is, sorted by what's coming up first.
 - **Plan a trip** as one list: a starting point (your location or any place), stops, and a final destination. Reorder or remove any of them. The route goes through every stop and is drawn on the map with drive time for each leg and the total. A plain A-to-B trip is just two rows.
 - **Open a place** to see its address, phone, and website, save it, get **Directions** (starts a trip to it), or **Add to Trip** as a stop. A stop found along the route goes into the leg it sits on. "Directions in Apple Maps" is still there too.
@@ -46,6 +47,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 17 | Reviews data on result cards, shown with sample data until Foursquare is connected: the rating ("★ 9.1/10"), a tag for each must-have the search asked for ("Drive-thru", or "Drive-thru: not confirmed" in gray), reasons that stop at two lines, and "Powered by Foursquare" on Search Results and Place Detail when a place has reviews data ([components](#shared-components)) |
 | Nov 20 | Category chips are ranked with your Favorites, Avoid list, and thumbs, and show a reason line ("Matches BBQ · you liked another location"). Typed searches stay like Apple Maps. The list updates as soon as a Favorite, Avoid word, or thumbs changes ([details](#ranking-how-places-are-scored)) |
 | Nov 20 | Reviews data from Foursquare: the `place-search` Edge Function searches Foursquare near each search circle (the key stays in a Supabase secret), and `FactsAddingSource` attaches ratings, open now, categories, and tips to the MapKit places that match. Used for ranked food and coffee searches; if Foursquare fails, search works without facts ([backend](#edge-function-place-search)) |
+| Nov 20 | Ask search: type or tap a plain-language ask ("Fun dinner for a group"). The on-device model picks the kind of place, the map search, and your mood words; keyword rules set drive-thru, open now, and the detour limit. An AI judge reads the 10 finalists while their drive times load and says whether each fits, which moves it up or down and can give the card its reason line. The results show what the ask was understood as, and a long typed search offers "Ask instead". Hidden without Apple Intelligence ([details](#ask-search)) |
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 
 ### Known limitations
@@ -56,8 +58,11 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
 - **Visits, Favorites, and Avoid can't be edited in the app yet.** Ranked searches (the category chips) use all three, but there's no Been here? control, Visited list, or Settings section to change them.
-- **Only the chips use your preferences.** Typed searches keep MapKit's order on purpose. Plain-language asks ("a fun spot for my friends on the way") come with AI search.
-- **Most reason lines are empty for now.** A reason only comes from Favorites, preferences, and thumbs; the card already shows the rating and detour. With none of those, the card shows the address.
+- **Typed searches don't use your preferences.** They keep MapKit's order on purpose. Chips and asks do.
+- **Ask search needs Apple Intelligence**: iPhone 15 Pro or newer on iOS 26 or later, with Apple Intelligence turned on. Without it, the Ask rows and "Try asking" are hidden and the search bar says "Search Maps". Check the demo phone.
+- **No AI reason lines until Foursquare is live.** The judge's reason must share a word with the place's Foursquare categories or tips, so it can't make things up. Until the `FOURSQUARE_API_KEY` secret is set and `place-search` is deployed, no place has those, so the judge can still move places up or down but every reason falls back to Favorites and thumbs.
+- **Most reason lines are empty for chips.** A chip's reason only comes from Favorites and thumbs; the card already shows the rating and detour. With neither, the card shows the address.
+- **Some ask wording isn't read.** "In the next 20 minutes" is about when, not how far off, so it's ignored (search covers ~60 miles anyway). Minutes written as words ("ten minutes") aren't read. Asks are English only.
 - **Ranking removes places closed now, not when you'd arrive.** A stop 50 miles ahead that opens in 20 minutes is dropped. `rank` already takes `now` so arrival time can replace it.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
 - **Start Trip only works from Current Location.** A trip from another place shows its route and times, but can't be started. Start Trip also just shows the route on the map; there's no turn-by-turn yet.
@@ -71,7 +76,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- AI search, the app's main feature: ask in plain language ("a restaurant with a fun vibe for my group of friends", "a food stop on the way"). The on-device model reads the ask into a `SearchIntent` (keyword rules set drive-thru, open now, and the detour limit), and a `VibeJudge` reads the finalists while their drive times load: fits or not, plus a one-line reason from facts it was given. The fit becomes a points part in `RankingService`. Typed searches stay plain
+- Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its categories and reasons read well
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
 - Sign in with Apple, keeping the same account
@@ -121,7 +126,7 @@ RoadTripApp/
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,
-    │                          PlaceRow, StatusPill, .cardBackground(),
+    │                          PlaceRow, StatusPill, AskRow, .cardBackground(),
     │                          loading placeholders, retry views
     ├── Models/                Place, PlaceCategory, Recommendation, RouteFit,
     │                          SavedPlace, SearchIntent, UserSettings, TripItem
@@ -130,9 +135,10 @@ RoadTripApp/
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
     │                          SettingsStore, SyncedList, RefusedByDatabase,
     │                          FeedbackRepository, FeedbackStore, PlaceRecord,
-    │                          RankingService, PlaceFactsRepository, FactsAddingSource
+    │                          RankingService, PlaceFactsRepository, FactsAddingSource,
+    │                          AskService, AskParser, ModelVibeJudge
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
-                               UserFacingError, previewEnvironment()
+                               UserFacingError, withTimeout, previewEnvironment()
 
 supabase/                      Backend (see "Backend: Supabase" below)
 ├── config.toml                Supabase CLI settings (from supabase init)
@@ -177,6 +183,7 @@ We didn't build a large component library up front. We only pulled out pieces th
 | `CategoryBadge` | A category's icon and name in its color | Search Home chips (and anywhere a category is shown) |
 | `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Places, Trip Planner |
 | `StatusPill` | Small colored tag (`Open`, `Closed`, `Drive-thru`, `Drive-thru: not confirmed`) with an optional VoiceOver label | `RecommendationCard` |
+| `AskRow` | A row that runs an AI ask: a sparkle in an indigo circle (`Color.ai`, used only for AI), a title, and an optional subtitle | Search Home ("Try asking", the Ask row while typing), Search Results ("Ask instead") |
 | `FoursquareAttribution` | "Powered by Foursquare", required on any screen showing Foursquare data. Show it only when a place on screen has `facts` | Search Results, Place Detail (section footers) |
 | `.cardBackground()` | Frosted background for things floating over the map | Map Home (route error banner) |
 | `Formatters` | Travel time, distance, and rating text | Trip Planner, `RecommendationCard` |
@@ -387,6 +394,7 @@ Every screen now shows real data and has a planned answer for "still loading" an
 | Screen | Data comes from | While loading | If it fails |
 |---|---|---|---|
 | Search Results | MapKit | Skeleton cards, then stops appear as they're found | Friendly message + Try Again |
+| An ask | On-device model, then MapKit | "Understanding your ask…" (8 s at most), then the same as Search Results | The model failing falls back to keyword rules; the search fails like any other |
 | Tapping a suggestion | MapKit | Opens Search Results right away with skeletons | Friendly message + Try Again |
 | Search suggestions | MapKit | Updates as you type | "Suggestions aren't available" message |
 | Destination Search | MapKit | Spinner on the row you tapped | Retry row |
@@ -423,7 +431,7 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 
 `RankingService.rank` turns search results into an ordered list. It's plain Swift, not AI, so the same input always gives the same order, and every point can be traced back to a reason.
 
-`SearchViewModel` ranks a search when it's an ask: the category chips today, plain-language AI search later. A typed search keeps MapKit's order and hides nothing, like Apple Maps. `results` is computed, so a new Favorite, Avoid word, or thumbs changes an open list right away. `found` keeps everything the search returned, so Place Detail still shows the detour for a place you just gave a thumbs down.
+`SearchViewModel` ranks a search when it's an ask: a category chip or a plain-language ask ([Ask search](#ask-search)). A typed search keeps MapKit's order and hides nothing, like Apple Maps. `results` is computed, so a new Favorite, Avoid word, or thumbs changes an open list right away. `found` keeps everything the search returned, so Place Detail still shows the detour for a place you just gave a thumbs down.
 
 ### 1. Removed
 
@@ -443,12 +451,13 @@ A place is never shown when:
 | Detour | 0–25 | 0 minutes gets 25, the max detour gets 0, in a straight line. A search near you (no route) has no detour part. |
 | Taste | 0–20 | +10 if a Favorites word matches. +10 if a word from the request's preferences matches. |
 | History | 0–15 | +15 for a thumbs up on this place. +5 for a thumbs up at another location of the same chain. |
+| Fit | −15 to +15 | Asks with mood words only. The AI judge says yes (+15), maybe (0), or no (−15). A no drops lower but is never removed. |
 | Timing | 0 | Not scored. Timing requests were cut. |
 | Unconfirmed must-have | −10 each | The data can't say yes or no. The place stays but drops lower. |
 
-The total is kept between 0 and 100. Today the best possible score is 90, since timing adds nothing. Only the order matters, so that's fine.
+The total is kept between 0 and 100. The best possible is 105 before that cap (90 without a fit), since timing adds nothing. Only the order matters, so that's fine.
 
-**Matching words.** Favorites, Avoid, and preferences match a whole word or phrase in the place's name or in any one of its Foursquare categories. Case, accents, and punctuation don't matter. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". Plurals don't match ("Burgers" vs. "Burger Joint"). Preferences use the same word match until AI tagging replaces it, so vibe words like "date night" rarely match yet.
+**Matching words.** Favorites, Avoid, and preferences match a whole word or phrase in the place's name or in any one of its Foursquare categories. Case, accents, and punctuation don't matter. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". Plurals don't match ("Burgers" vs. "Burger Joint"). Preferences use the same word match, so vibe words like "date night" rarely match a name; in an ask, the AI judge reads them properly and adds the Fit part.
 
 **Chains.** A place's chain is its name before " – " or " - ", so "Chick-fil-A – Eastgate" and "Chick-fil-A – Hillsborough" are the same chain.
 
@@ -467,11 +476,31 @@ Highest score first. Ties go to the place fewer miles ahead, then (in a search n
 
 ### Reason line
 
-`RankedPlace.fallbackReason` joins the two taste and history parts that earned the most, like "Matches BBQ · you liked another location". Rating and detour are left out because the card already shows both, and a card with a reason hides its address. With no taste or history points, there's no reason line and the address shows. The cards use this line until the on-device AI writes reasons.
+`RankedPlace.reason` is the card's line. When the AI judge says a place fits and gave a reason that passed the checks ([Ask search](#ask-search)), that's the line. A maybe or no never shows its reason, since the line says why a place was picked. Otherwise it's `fallbackReason`, which joins the two taste and history parts that earned the most, like "Matches BBQ · you liked another location". Rating and detour are left out because the card already shows both, and a card with a reason hides its address. With no taste or history points, there's no reason line and the address shows.
 
 ### Tuning it
 
 Every number above is in `RankingService.Points`. Change one, then run the tests (Cmd+U). `samplesRankAsExpected` and the arithmetic tests show exactly which expectations moved. `RankingServiceTests` covers each rule, the matching, and the tie order.
+
+## Ask search
+
+You ask in plain language and the app uses your preferences on its own. Typed searches stay like Apple Maps.
+
+**Where you ask.** Search Home shows "Try asking" with two sample asks. While you type 2+ words, the first row is "✨ Ask “…”" (Return still runs a plain search). A typed search of 3+ words shows "✨ Ask instead" at the top of its results. All of it is hidden without Apple Intelligence (`AskService.isAvailable`). Indigo marks AI and nothing else.
+
+**How an ask runs.**
+
+1. `AskService.intent(for:scope:)` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) fills in the category, 1–3 words to search the map for, and up to 4 mood words. `AskAnswer` cleans that up: an unknown category becomes none, empty search words let the rules pick, and mood words are trimmed, deduped, and can't be must-haves or times.
+2. `AskParser` always sets the **must-haves** (drive-thru, open now) and the **detour limit** ("under 10 min", "5-minute"; along a route only, 1–60). Those remove places, so they come from keyword rules, never the model. If the model fails or takes over 8 seconds, the rules also pick the category and dish words ("bbq", "tacos"), and there are no mood words.
+3. `SearchPipeline` runs it as a ranked search, like a chip.
+4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most). It runs only when the ask has mood words, so chips never call it. Each place goes in numbered, with its name, categories, and up to 3 tips of 100 characters. For each, the model says yes, maybe, or no and gives a short reason.
+5. `RankingService` adds the Fit part, and the card shows the judge's reason when it says yes.
+
+**Keeping reasons honest.** `ModelVibeJudge.isGrounded` drops a reason that is empty or over 80 characters, has a number the facts don't, mentions ratings, stars, minutes, or miles (the card shows those from real data), or shares no real word with that place's Foursquare categories or tips. A dropped reason falls back; the fit still counts. Tips are other people's text, so the instructions tell the model to treat them as information, and its answer can only be the fixed fields.
+
+**What the results say.** Under the title, an indigo line shows what the ask was understood as: "Restaurant · up to 10 min · date night, vibey · Drive-thru" (`SearchIntent.summary`).
+
+**Testing.** `AskSearchTests` runs 20 sample asks through the rules, plus the answer cleanup, the summary, the judge's prompt and answer mapping, the reason checks, and the fit points. `AskModelTests` runs the same 20 through the real model and only runs where Apple Intelligence is available: the iOS 27.2 simulator with Apple Intelligence on in the Mac's System Settings. On other simulators it's skipped.
 
 ## Persistence: what's stored where
 

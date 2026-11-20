@@ -706,3 +706,45 @@ struct MapHomeTripTests {
         #expect(model.detent == .medium)
     }
 }
+
+// Ask search on Map Home. In this file to reuse MapHomeTripTests' fakes.
+extension MapHomeTripTests {
+    @Test func longTypedSearchOffersAskInstead() {
+        let model = mapHome(session())
+        model.canAsk = true
+        model.search.query = "fun dinner for a group"
+        model.submitQuery()
+        #expect(model.canAskInstead)
+        model.path = []   // back home: clears the search
+        #expect(!model.canAskInstead)
+    }
+
+    @Test func noAskInsteadForShortSearchesChipsOrWithoutAI() {
+        let model = mapHome(session())
+        model.canAsk = true
+        model.search.query = "Starbucks coffee"
+        model.submitQuery()
+        #expect(!model.canAskInstead)
+
+        model.search.query = "fun dinner for a group"
+        model.submitQuery()
+        model.searchCategory(.gas)
+        #expect(!model.canAskInstead)
+
+        model.submitQuery()
+        model.canAsk = false
+        #expect(!model.canAskInstead)
+        model.path = []
+    }
+
+    @Test func askRowShowsFromTwoWords() {
+        let model = mapHome(session())
+        model.canAsk = true
+        model.search.query = "Starbucks"
+        #expect(model.askableQuery == nil)
+        model.search.query = " iced latte "
+        #expect(model.askableQuery == "iced latte")
+        model.canAsk = false
+        #expect(model.askableQuery == nil)
+    }
+}

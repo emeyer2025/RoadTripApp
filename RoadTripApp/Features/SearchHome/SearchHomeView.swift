@@ -7,8 +7,8 @@
 
 import SwiftUI
 
-// The sheet's first screen: search bar, category chips, trip planning, and saved places.
-// While you type, suggestions replace everything below the search bar.
+// The sheet's first screen: search bar, category chips, trip planning, sample asks, and saved places.
+// While you type, an Ask row and suggestions replace everything below the search bar.
 struct SearchHomeView: View {
     @Environment(MapHomeViewModel.self) private var model
     @Environment(SavedPlacesStore.self) private var savedPlaces
@@ -27,8 +27,22 @@ struct SearchHomeView: View {
                     Button("Plan a Trip", systemImage: "car.fill", action: model.openPlanner)
                 }
 
+                if model.canAsk {
+                    Section("Try asking") {
+                        ForEach(MapHomeViewModel.sampleAsks, id: \.self) { ask in
+                            Button { model.ask(ask) } label: { AskRow(title: ask) }
+                        }
+                    }
+                }
+
                 SavedPlacesSection()
             } else {
+                // Return still runs a plain search; asking is this row.
+                if let ask = model.askableQuery {
+                    Button { model.ask(ask) } label: {
+                        AskRow(title: "Ask “\(ask)”", subtitle: "Uses your preferences")
+                    }
+                }
                 if model.search.suggestionsDidFail {
                     Label("Suggestions aren't available right now. Press Search to try anyway.",
                           systemImage: "exclamationmark.triangle")
@@ -132,7 +146,7 @@ struct SearchHomeView: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
-                TextField("Search Maps", text: $search.query)
+                TextField(model.canAsk ? "Search or ask" : "Search Maps", text: $search.query)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
                     .onSubmit(model.submitQuery)
@@ -156,4 +170,21 @@ struct SearchHomeView: View {
         SearchHomeView()
     }
     .previewEnvironment()
+}
+
+#Preview("Ask on") {
+    NavigationStack {
+        SearchHomeView()
+    }
+    .previewEnvironment { $0.canAsk = true }
+}
+
+#Preview("Typing an ask") {
+    NavigationStack {
+        SearchHomeView()
+    }
+    .previewEnvironment { model in
+        model.canAsk = true
+        model.search.query = "fun dinner for a group"
+    }
 }
