@@ -13,12 +13,14 @@ import Observation
 @MainActor
 @Observable
 final class SettingsStore {
+    // Change Favorites and Avoid only through addFavorite, addAvoid, and remove below. The
+    // database refuses the whole row if a list breaks its rules, and that undoes the detour and tolls too.
     var settings: UserSettings
     private(set) var isReady: Bool     // there are real values to show
     private(set) var isLoading = false
     private(set) var errorMessage: String?
 
-    private let repository = SettingsRepository()
+    private let repository: any SettingsBackend
     private let defaults: UserDefaults
     private var saveTask: Task<Void, Never>?
     private var syncedSettings: UserSettings?   // what the database has, to skip no-op saves
@@ -26,7 +28,8 @@ final class SettingsStore {
     private static let cacheKey = "cachedUserSettings"
     private static let unsyncedKey = "hasUnsyncedSettings"
 
-    init(defaults: UserDefaults = .standard) {
+    init(repository: any SettingsBackend = SettingsRepository(), defaults: UserDefaults = .standard) {
+        self.repository = repository
         self.defaults = defaults
         let cached = defaults.data(forKey: Self.cacheKey)
             .flatMap { try? JSONDecoder().decode(UserSettings.self, from: $0) }
@@ -43,16 +46,17 @@ final class SettingsStore {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        // Without a copy on the phone (isReady), there's nothing real to send, only the defaults.
+        if hasUnsyncedChanges, isReady {
+            // This sends what a waiting save would, so that save isn't needed.
+            saveTask?.cancel()
+            await send(settings)
+            return
+        }
         do {
-            if hasUnsyncedChanges {
-                try await repository.save(settings)
-                hasUnsyncedChanges = false
-                syncedSettings = settings
-            } else {
-                let loaded = try await repository.load()
-                syncedSettings = loaded
-                settings = loaded
-            }
+            let loaded = try await repository.load()
+            syncedSettings = loaded
+            settings = loaded
             cache()
             isReady = true
             errorMessage = nil
@@ -72,15 +76,52 @@ final class SettingsStore {
         saveTask = Task {
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            let toSave = settings
-            do {
-                try await repository.save(toSave)
-                syncedSettings = toSave
-                hasUnsyncedChanges = settings != toSave
-                errorMessage = nil
-            } catch {
-                errorMessage = "Saved on this phone. It will sync when you're back online."
+            await send(settings)
+        }
+    }
+
+    // Favorites and Avoid. The rules are on UserSettings, so they match the database's checks.
+    @discardableResult
+    func addFavorite(_ word: String) -> WordListResult { add(word, to: .favorites) }
+
+    @discardableResult
+    func addAvoid(_ word: String) -> WordListResult { add(word, to: .avoid) }
+
+    // Takes the word out of whichever list has it.
+    func remove(_ word: String) {
+        guard isReady else { return }
+        settings.remove(word)
+        scheduleSave()
+    }
+
+    // Before the first load there's nothing to add to, and load() would replace the change.
+    private func add(_ word: String, to list: UserSettings.WordList) -> WordListResult {
+        guard isReady else { return .rejected(.notLoaded) }
+        let result = settings.add(word, to: list)
+        scheduleSave()   // does nothing when the lists didn't change
+        return result
+    }
+
+    private func send(_ toSave: UserSettings) async {
+        do {
+            try await repository.save(toSave)
+            syncedSettings = toSave
+            hasUnsyncedChanges = settings != toSave
+            errorMessage = nil
+        } catch is RefusedByDatabase {
+            // Sending it again would fail the same way, so drop the change and show what Supabase has.
+            hasUnsyncedChanges = false
+            if let loaded = try? await repository.load() {
+                syncedSettings = loaded
+                settings = loaded
+                cache()
+                errorMessage = "Couldn't save that change, so your settings were put back."
+            } else {
+                errorMessage = "Couldn't save that change."
             }
+        } catch {
+            guard !Task.isCancelled else { return }   // a newer change replaced this save
+            errorMessage = "Saved on this phone. It will sync when you're back online."
         }
     }
 

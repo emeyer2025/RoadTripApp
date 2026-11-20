@@ -657,6 +657,93 @@ struct SettingsStoreTests {
         #expect(store.isReady)
         #expect(store.settings.defaultMaxDetourMinutes == 25)
     }
+
+    // A change made on the phone that hasn't reached the server yet, as after a relaunch.
+    private func defaultsWithUnsyncedChange(_ settings: UserSettings) throws -> UserDefaults {
+        let defaults = emptyDefaults()
+        defaults.set(try JSONEncoder().encode(settings), forKey: "cachedUserSettings")
+        defaults.set(true, forKey: "hasUnsyncedSettings")
+        return defaults
+    }
+
+    @Test func refusedChangeIsDroppedAndTheServerCopyShows() async throws {
+        let server = FakeSettingsBackend()
+        server.saved = UserSettings(defaultMaxDetourMinutes: 10)
+        server.refusesSaves = true
+        let defaults = try defaultsWithUnsyncedChange(UserSettings(defaultMaxDetourMinutes: 25, favorites: ["BBQ"]))
+
+        let store = SettingsStore(repository: server, defaults: defaults)
+        await store.load()
+        #expect(store.settings == server.saved)
+        #expect(store.errorMessage == "Couldn't save that change, so your settings were put back.")
+
+        // It isn't sent again on the next launch.
+        server.refusesSaves = false
+        let relaunched = SettingsStore(repository: server, defaults: defaults)
+        #expect(relaunched.settings == server.saved)
+        await relaunched.load()
+        #expect(server.saves.isEmpty)
+    }
+
+    // Dropping refused changes mustn't drop ones that only lacked signal.
+    @Test func changeMadeOfflineStillSyncs() async throws {
+        let server = FakeSettingsBackend()
+        server.offline = true
+        let change = UserSettings(defaultMaxDetourMinutes: 25)
+        let store = SettingsStore(repository: server, defaults: try defaultsWithUnsyncedChange(change))
+
+        await store.load()
+        #expect(store.settings == change)
+        #expect(store.errorMessage == "Saved on this phone. It will sync when you're back online.")
+
+        server.offline = false
+        await store.load()
+        #expect(server.saves == [change])
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func wordListChangesReachTheServer() async {
+        let server = FakeSettingsBackend()
+        let store = SettingsStore(repository: server, defaults: emptyDefaults())
+        await store.load()
+
+        #expect(store.addAvoid("Sushi") == .added)
+        #expect(store.addFavorite("sushi") == .moved)
+        await store.load()   // sends now instead of after the 600 ms wait
+        #expect(server.saved.favorites == ["sushi"] && server.saved.avoid.isEmpty)
+
+        store.remove("Sushi")
+        await store.load()
+        #expect(server.saved.favorites.isEmpty)
+    }
+
+    @Test func nothingChangesBeforeSettingsLoad() {
+        let store = SettingsStore(repository: FakeSettingsBackend(), defaults: emptyDefaults())
+        #expect(store.addFavorite("BBQ") == .rejected(.notLoaded))
+        store.remove("BBQ")
+        #expect(store.settings.favorites.isEmpty)
+    }
+}
+
+// Stands in for Supabase so these tests run without a network.
+@MainActor
+private final class FakeSettingsBackend: SettingsBackend {
+    var saved = UserSettings()
+    var offline = false             // every call fails like a lost signal
+    var refusesSaves = false        // the "database" turns every save down
+    private(set) var saves: [UserSettings] = []
+
+    func load() async throws -> UserSettings {
+        if offline { throw URLError(.notConnectedToInternet) }
+        return saved
+    }
+
+    func save(_ settings: UserSettings) async throws {
+        if offline { throw URLError(.notConnectedToInternet) }
+        if refusesSaves { throw RefusedByDatabase() }
+        saves.append(settings)
+        saved = settings
+    }
 }
 
 @MainActor
