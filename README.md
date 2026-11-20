@@ -45,11 +45,14 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 17 | Points-based ranking in `RankingService`: rules that remove a place, a 0–100 score from rating, detour, taste, and history, a fixed order for ties, and a fallback reason line ([details](#ranking-how-places-are-scored)) |
 | Nov 17 | Reviews data on result cards, shown with sample data until Foursquare is connected: the rating ("★ 9.1/10"), a tag for each must-have the search asked for ("Drive-thru", or "Drive-thru: not confirmed" in gray), reasons that stop at two lines, and "Powered by Foursquare" on Search Results and Place Detail when a place has reviews data ([components](#shared-components)) |
 | Nov 20 | Category chips are ranked with your Favorites, Avoid list, and thumbs, and show a reason line ("Matches BBQ · you liked another location"). Typed searches stay like Apple Maps. The list updates as soon as a Favorite, Avoid word, or thumbs changes ([details](#ranking-how-places-are-scored)) |
+| Nov 20 | Reviews data from Foursquare: the `place-search` Edge Function searches Foursquare near each search circle (the key stays in a Supabase secret), and `FactsAddingSource` attaches ratings, open now, categories, and tips to the MapKit places that match. Used for ranked food and coffee searches; if Foursquare fails, search works without facts ([backend](#edge-function-place-search)) |
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 
 ### Known limitations
 
-- **No opening hours or ratings yet, and no gas prices.** MapKit doesn't provide them. `PlaceFacts` is ready for a reviews service (Foursquare, decided Nov 18); until then the Open/Closed pill, rating, must-have tags, and "Powered by Foursquare" don't show.
+- **Ratings, open now, and tips only on ranked food and coffee searches.** They come from Foursquare through the `place-search` Edge Function, attached to MapKit places that match by name within 150 m. Typed searches, Gas, and places with no confident match have none, and MapKit has no gas prices.
+- **Drive-thru is never confirmed.** Foursquare's documented attributes don't include it, so a drive-thru must-have always shows "Drive-thru: not confirmed". The function reads it if Foursquare ever adds it.
+- **Foursquare calls cost money.** Rating, hours, tips, and attributes are Premium fields. A ranked search along a route makes about 7 calls (one per search circle). Watch usage in the Foursquare developer console.
 - **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
 - **Visits, Favorites, and Avoid can't be edited in the app yet.** Ranked searches (the category chips) use all three, but there's no Been here? control, Visited list, or Settings section to change them.
@@ -68,7 +71,6 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Email-code sign-in that upgrades the anonymous account, keeping its saved places and settings (on hold; login stays anonymous for now)
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - Drive time on the place screen's Directions button
-- Reviews data (ratings, hours, drive-thru, tips) through a Supabase Edge Function that searches Foursquare near the route's search circles, as a `PlaceSource` for food and coffee searches that use your preferences, with MapKit as the backup. Check Foursquare's pricing for rating, tips, and hours first
 - AI search, the app's main feature: ask in plain language ("a restaurant with a fun vibe for my group of friends", "a food stop on the way"). The on-device model reads the ask into a `SearchIntent` (keyword rules set drive-thru, open now, and the detour limit), and a `VibeJudge` reads the finalists while their drive times load: fits or not, plus a one-line reason from facts it was given. The fit becomes a points part in `RankingService`. Typed searches stay plain
 - A "Been here? 👍 👎" control on Place Detail and a Visited list, using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings. Adding a word to one list should take it out of the other, since the database rejects a word in both
@@ -128,7 +130,7 @@ RoadTripApp/
     │                          SupabaseService, SavedPlacesRepository, SettingsRepository,
     │                          SettingsStore, SyncedList, RefusedByDatabase,
     │                          FeedbackRepository, FeedbackStore, PlaceRecord,
-│                          RankingService
+    │                          RankingService, PlaceFactsRepository, FactsAddingSource
     └── Utilities/             Formatters (travel time, distance), RouteGeometry,
                                UserFacingError, previewEnvironment()
 
@@ -136,6 +138,7 @@ supabase/                      Backend (see "Backend: Supabase" below)
 ├── config.toml                Supabase CLI settings (from supabase init)
 ├── migrations/                The database schema, as SQL, applied with supabase db push
 ├── seed.sql                   Sample places
+├── functions/place-search/    Edge Function: Foursquare reviews data (see "Edge Function: place-search")
 ├── tests/                     database_tests.sql (CLI or SQL Editor), api_test.py (end-to-end)
 └── Secrets.swift.example      Template for App/Secrets.swift
 ```
@@ -290,6 +293,30 @@ The primary key is `(user_id, place_id)`, so there's one row per place per user.
 - **Known tradeoff: shared places.** Because any signed-in user can add a place, and the first copy of a place wins, someone could in theory add a place with a misleading name before anyone else saves it. Place data is public business info, so we accepted this for now. A later fix is to have a server function fetch place details from Apple instead of trusting the app.
 - **The schema lives in the repo** as files in `supabase/migrations/`, applied in order, so anyone can rebuild the database from scratch and changes show up in code review.
 - **Migrations run through the Supabase CLI.** The first two were pasted into the SQL Editor, so when we set up the CLI (Nov 16) we marked them as already applied with `supabase migration repair`. Now `supabase db push --remote` applies only files the project hasn't run yet.
+
+### Edge Function: place-search
+
+`supabase/functions/place-search/` finds Foursquare places near one point and returns each one's name, position, and facts in the `PlaceFacts` JSON shape (`foursquare_id`, `rating`, `is_open_now`, `has_drive_thru`, `categories`, `tips`). The app calls it through `PlaceFactsRepository`, once per search circle, at the same time as the MapKit search.
+
+- **The key stays on the server.** It's read from the `FOURSQUARE_API_KEY` secret (Dashboard → Edge Functions → Secrets). It never goes in the app, `Secrets.swift`, or the repo.
+- **Only signed-in users can call it** (`verify_jwt = true` in `config.toml`; anonymous users count as signed in).
+- **Nothing is stored.** Foursquare's terms let us keep only its IDs, so `PlaceFacts` is decode-only and saved places keep MapKit's data. That's why MapKit stays the place source and Foursquare only adds facts.
+- **Matching happens on the phone** (`FactsMatcher`): a MapKit place gets facts only from the one Foursquare place within 150 m whose name matches (same words, same chain, or one name starting with the other). No match, or two possible matches, means no facts.
+- **Missing fields mean "not confirmed".** `mapping.ts` turns a missing or odd field into null or an empty list, keeps the first 3 tips cut to 200 characters, and drops places with no ID, name, or position.
+
+**Deploy** (changes the live project, so tell the team first):
+
+```bash
+supabase functions deploy place-search
+```
+
+**Test the mapping** with [Deno](https://deno.com) (`brew install deno`):
+
+```bash
+deno test supabase/functions/place-search/
+```
+
+`api_test.py` also checks that signed-out requests are refused, a bad request gets a 400, and a signed-in search near Chapel Hill returns places. It prints how many came back with a rating, open now, tips, and drive-thru. It makes one real, paid Foursquare search.
 
 ### Testing
 
