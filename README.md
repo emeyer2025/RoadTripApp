@@ -51,6 +51,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | `SearchPipeline` replaces `RecommendationService`. A ranked search now scores every place near the road before choosing which 10 get a drive time, so a favorite a little farther off isn't cut first. Places your rules remove never use a drive-time request. The place source and an AI judge are replaceable pieces for Foursquare and AI search ([details](#two-rounds-of-ranking)) |
 | Nov 20 | Favorites and Avoid rules in `SettingsStore` (`addFavorite`, `addAvoid`, `remove`): words are trimmed, repeats are dropped the way ranking matches them, adding to one list takes the word out of the other, and each list stops at 20, so a bad word can't block a settings save. A settings change the database refuses is now dropped and the server's copy comes back, the same as saved places, instead of being retried forever ([details](#persistence-whats-stored-where)) |
 | Nov 20 | A Visited row on Search Home (with a count once there are visits) opens a placeholder Visited screen, so the Visited list can be built in its own folder, `Features/Visited/` |
+| Nov 20 | Onboarding: on first launch, one welcome screen in the style of Apple's own apps says what the app does (and about asks, only with Apple Intelligence) and why it needs your location. Its one Continue button opens the iOS location prompt, and the map appears once you answer. Following Apple's rules for a screen before a permission prompt, there's no "Allow" or "Not Now" button; the prompt's Don't Allow is how you say no. Shown once (`hasSeenOnboarding`). The app's name on the home screen and in the location prompt is now **RoadTrip** |
 
 ### Known limitations
 
@@ -72,6 +73,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - **Moving doesn't reroute.** A trip from Current Location is routed from where you were when it was calculated. It routes again only when the trip changes.
 - **Offline changes sync at set moments.** A place saved with no signal syncs at the next launch, when you return to Search Home, when you tap Retry, or with your next change, not the instant signal returns.
 - **Anonymous login only.** Reinstalling the app on a new phone starts a new, empty account.
+- **Onboarding shows once per install.** The only way to see it again is to delete and reinstall the app, which also starts a new, empty account. A phone that had the app before onboarding was added sees it once after updating.
 - **Settings save as one row, so the last save wins.** That's fine on one phone. Once sign-in lets one account use two devices, Favorites and Avoid should move to their own table so a word added on one phone isn't lost to a save from the other.
 
 ### Next up
@@ -83,7 +85,6 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - A "Been here? 👍 👎" control on Place Detail and the Visited list, filling in `Features/Visited/VisitedPlacesView` (already reachable from Search Home), using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
 - A Favorites and Avoid section in Settings, using `SettingsStore`'s `addFavorite`, `addAvoid`, `remove`, and `WordListProblem.message`
 - Sign in with Apple, keeping the same account
-- Onboarding and a location permission explainer
 - Trip summary before you leave
 
 ## Architecture: MVVM
@@ -127,6 +128,7 @@ RoadTripApp/
 │   ├── DestinationSearch/     Search-as-you-type for a destination
 │   ├── SavedPlaces/           Saved places section in the sheet
 │   ├── Visited/               Places you've been, with thumbs (placeholder for now)
+│   ├── Onboarding/            First-launch welcome screen and location explainer
 │   └── Settings/              App-wide preferences
 └── Shared/                    Used by more than one feature
     ├── Components/            Reusable views: RecommendationCard, CategoryBadge,

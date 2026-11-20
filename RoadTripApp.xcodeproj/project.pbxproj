@@ -409,7 +409,8 @@
 				DEVELOPMENT_TEAM = D45JA5NNCZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTripApp uses your location to find stops along your route.";
+				INFOPLIST_KEY_CFBundleDisplayName = RoadTrip;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTrip uses your location to find stops along your route.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -438,7 +439,8 @@
 				DEVELOPMENT_TEAM = D45JA5NNCZ;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTripApp uses your location to find stops along your route.";
+				INFOPLIST_KEY_CFBundleDisplayName = RoadTrip;
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTrip uses your location to find stops along your route.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
