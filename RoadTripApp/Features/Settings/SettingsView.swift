@@ -39,6 +39,16 @@ struct SettingsView: View {
                 Text("👍 moves a place up in chips and asks. 👎 hides it.")
             }
 
+            SettingsWordListSection(title: "Favorites", otherTitle: "Avoid",
+                                    words: store.settings.favorites,
+                                    explanation: "Favorites rank matching places higher in chips and asks. Typed searches don't use them.",
+                                    add: store.addFavorite, remove: store.remove)
+
+            SettingsWordListSection(title: "Avoid", otherTitle: "Favorites",
+                                    words: store.settings.avoid,
+                                    explanation: "Avoid hides matching places from chips and asks. Typed searches don't use it.",
+                                    add: store.addAvoid, remove: store.remove)
+
             Section("Stops") {
                 Stepper("Default max detour: \(store.settings.defaultMaxDetourMinutes) min",
                         value: $store.settings.defaultMaxDetourMinutes, in: 1...60)
@@ -71,9 +81,98 @@ struct SettingsView: View {
     }
 }
 
-#Preview {
+// Each list keeps its own draft and result while SettingsStore owns validation and saving.
+private struct SettingsWordListSection: View {
+    let title: String
+    let otherTitle: String
+    let words: [String]
+    let explanation: String
+    let add: (String) -> WordListResult
+    let remove: (String) -> Void
+
+    @State private var draft = ""
+    @State private var result: WordListResult?
+
+    var body: some View {
+        Section {
+            ForEach(words, id: \.self) { word in
+                Text(word)
+            }
+            .onDelete { offsets in
+                for index in offsets { remove(words[index]) }
+                result = nil
+            }
+
+            HStack {
+                TextField("Word or name", text: Binding(
+                    get: { draft },
+                    set: { draft = $0; result = nil }))
+                    .accessibilityLabel("Add to \(title)")
+                    .submitLabel(.done)
+                    .onSubmit(addWord)
+                Button("Add", action: addWord)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Add to \(title)")
+            }
+
+            if let message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(isRejected ? Color.red : Color.secondary)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        } header: {
+            Text("\(title) (\(words.count) of \(UserSettings.maxWords))")
+        } footer: {
+            Text(explanation)
+        }
+    }
+
+    private var message: String? {
+        switch result {
+        case .moved: "Moved from \(otherTitle)"
+        case .alreadyThere: "Already in \(title)"
+        case .rejected(let problem): problem.message
+        case .added, nil: nil
+        }
+    }
+
+    private var isRejected: Bool {
+        if case .rejected = result { true } else { false }
+    }
+
+    private func addWord() {
+        let outcome = add(draft)
+        if outcome == .added || outcome == .moved { draft = "" }
+        result = outcome
+    }
+}
+
+#if DEBUG
+private struct SettingsPreviewBackend: SettingsBackend {
+    var settings: UserSettings
+
+    func load() async throws -> UserSettings { settings }
+    func save(_ settings: UserSettings) async throws {}
+}
+
+#Preview("Favorites and Avoid") {
     NavigationStack {
         SettingsView()
     }
     .previewEnvironment()
+    .environment(SettingsStore(
+        repository: SettingsPreviewBackend(settings: UserSettings(favorites: ["BBQ", "Chick-fil-A"], avoid: ["Sushi"])),
+        defaults: UserDefaults(suiteName: "SettingsPreview-\(UUID())")!))
 }
+
+#Preview("Empty word lists") {
+    NavigationStack {
+        SettingsView()
+    }
+    .previewEnvironment()
+    .environment(SettingsStore(
+        repository: SettingsPreviewBackend(settings: UserSettings()),
+        defaults: UserDefaults(suiteName: "SettingsPreview-\(UUID())")!))
+}
+#endif

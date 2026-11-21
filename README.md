@@ -24,7 +24,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 20, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 21, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -53,6 +53,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | A Visited row on Search Home (with a count once there are visits) opens a placeholder Visited screen, so the Visited list can be built in its own folder, `Features/Visited/` |
 | Nov 20 | Visited Places moved from Search Home into Settings, next to where Favorites and Avoid will go. All three tune ranked searches in the background, so they're managed together instead of taking space on the map's sheet. Tapping a visited place closes Settings and shows it on the map (`MapHomeViewModel` now owns whether Settings is showing) |
 | Nov 20 | Onboarding: on first launch, one welcome screen in the style of Apple's own apps says what the app does (and about asks, only with Apple Intelligence) and why it needs your location. Its one Continue button opens the iOS location prompt, and the map appears once you answer. Following Apple's rules for a screen before a permission prompt, there's no "Allow" or "Not Now" button; the prompt's Don't Allow is how you say no. Shown once (`hasSeenOnboarding`). The app's name on the home screen and in the location prompt is now **RoadTrip** |
+| Nov 21 | Favorites and Avoid in Settings: add words with Add or Return, swipe to delete, list counts, and messages for duplicates, moves, and validation. Uses the existing SettingsStore rules and offline saving; typed searches stay unchanged |
 
 ### Known limitations
 
@@ -61,7 +62,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - **Foursquare calls cost money.** Rating, hours, tips, and attributes are Premium fields. A ranked search along a route makes about 7 calls (one per search circle). Watch usage in the Foursquare developer console.
 - **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
-- **Visits, Favorites, and Avoid can't be edited in the app yet.** Ranked searches (the category chips) use all three, but there's no Been here? control, Visited list, or Settings section to change them.
+- **Visits can't be edited in the app yet.** Ranked searches use visits, but there's no Been here? control or Visited list to change them. Favorites and Avoid can be edited in Settings.
 - **Typed searches don't use your preferences.** They keep MapKit's order on purpose. Chips and asks do.
 - **Ask search needs Apple Intelligence**: iPhone 15 Pro or newer on iOS 26 or later, with Apple Intelligence turned on. Without it, the Ask rows and "Try asking" are hidden and the search bar says "Search Maps". Check the demo phone.
 - **No AI reason lines until Foursquare is live.** The judge's reason must share a word with the place's Foursquare categories or tips, so it can't make things up. Until the `FOURSQUARE_API_KEY` secret is set and `place-search` is deployed, no place has those, so the judge can still move places up or down but every reason falls back to Favorites and thumbs.
@@ -84,7 +85,6 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 - Drive time on the place screen's Directions button
 - Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its categories and reasons read well
 - A "Been here? 👍 👎" control on Place Detail and the Visited list, filling in `Features/Visited/VisitedPlacesView` (reachable from Visited Places in Settings), using `FeedbackStore` (`markVisited`, `setLiked`, `remove`, `newestFirst`)
-- A Favorites and Avoid section in Settings, using `SettingsStore`'s `addFavorite`, `addAvoid`, `remove`, and `WordListProblem.message`
 - Sign in with Apple, keeping the same account
 - Trip summary before you leave
 
