@@ -26,11 +26,4 @@ struct RecommendationCardTests {
     @Test func noMustHavesNoTags() {
         #expect(Recommendation.samples[3].mustHavesToTag([]).isEmpty)
     }
-
-    @Test func ratingHasOneDecimal() {
-        let english = Locale(identifier: "en_US")
-        #expect(Formatters.rating(9.06, locale: english) == "9.1")
-        #expect(Formatters.rating(9, locale: english) == "9.0")
-        #expect(Formatters.rating(10, locale: english) == "10.0")
-    }
 }

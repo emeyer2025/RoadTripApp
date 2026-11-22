@@ -24,7 +24,7 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 
 ## Status and next steps
 
-*Last updated: November 21, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
+*Last updated: November 22, 2026. Update this section whenever you finish something. If you use an AI assistant on this repo, it reads [`AGENTS.md`](AGENTS.md) for the project rules.*
 
 ### Done
 
@@ -54,19 +54,20 @@ There's no sign-up screen. The app signs in anonymously in the background, so ea
 | Nov 20 | Visited Places moved from Search Home into Settings, next to where Favorites and Avoid will go. All three tune ranked searches in the background, so they're managed together instead of taking space on the map's sheet. Tapping a visited place closes Settings and shows it on the map (`MapHomeViewModel` now owns whether Settings is showing) |
 | Nov 20 | Onboarding: on first launch, one welcome screen in the style of Apple's own apps says what the app does (and about asks, only with Apple Intelligence) and why it needs your location. Its one Continue button opens the iOS location prompt, and the map appears once you answer. Following Apple's rules for a screen before a permission prompt, there's no "Allow" or "Not Now" button; the prompt's Don't Allow is how you say no. Shown once (`hasSeenOnboarding`). The app's name on the home screen and in the location prompt is now **RoadTrip** |
 | Nov 21 | Favorites and Avoid in Settings: add words with Add or Return, swipe to delete, list counts, and messages for duplicates, moves, and validation. Uses the existing SettingsStore rules and offline saving; typed searches stay unchanged |
+| Nov 22 | The Foursquare rating no longer shows on result cards. Its license (§2.3) lets apps use attributes that aren't public in Foursquare's own app only internally, and the City Guide app that showed ratings is gone. Ranking still uses it |
 
 ### Known limitations
 
-- **Ratings, open now, and tips only on ranked food and coffee searches.** They come from Foursquare through the `place-search` Edge Function, attached to MapKit places that match by name within 150 m. Typed searches, Gas, and places with no confident match have none, and MapKit has no gas prices.
+- **Foursquare facts (rating, open now, tips) only on ranked food and coffee searches.** They come from Foursquare through the `place-search` Edge Function, attached to MapKit places that match by name within 150 m. Typed searches, Gas, and places with no confident match have none, and MapKit has no gas prices.
 - **Drive-thru is never confirmed.** Foursquare's documented attributes don't include it, so a drive-thru must-have always shows "Drive-thru: not confirmed". The function reads it if Foursquare ever adds it.
 - **Foursquare calls cost money.** Rating, hours, tips, and attributes are Premium fields. A ranked search along a route makes about 7 calls (one per search circle). Watch usage in the Foursquare developer console.
-- **We haven't confirmed we may show Foursquare's rating.** Its license (§2.3) bars showing attributes that aren't public in its own app, with "Calculated Scores" as the example, and doesn't say whether `rating` is one. Check this as part of the Foursquare data check. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
+- **The Foursquare rating ranks places but isn't shown.** Its license (§2.3) allows attributes that aren't public in Foursquare's City Guide app "or any successor" for internal use only, and City Guide, the app that showed ratings, has shut down. So ranking uses the rating, and no screen or reason line shows it. If Foursquare confirms in writing that showing `rating` is allowed, the card's rating label can come back. The attribution is plain text, which the license allows; their logo is optional and we don't have the file yet.
 - **Places saved before Nov 16 may say Fast Food.** Back then every restaurant was labeled Fast Food. Places are shared and the first copy wins, so those rows keep the label; we can't tell which are sit-down restaurants.
 - **Visits can't be edited in the app yet.** Ranked searches use visits, but there's no Been here? control or Visited list to change them. Favorites and Avoid can be edited in Settings.
 - **Typed searches don't use your preferences.** They keep MapKit's order on purpose. Chips and asks do.
 - **Ask search needs Apple Intelligence**: iPhone 15 Pro or newer on iOS 26 or later, with Apple Intelligence turned on. Without it, the Ask rows and "Try asking" are hidden and the search bar says "Search Maps". Check the demo phone.
 - **No AI reason lines until Foursquare is live.** The judge's reason must share a word with the place's Foursquare categories or tips, so it can't make things up. Until the `FOURSQUARE_API_KEY` secret is set and `place-search` is deployed, no place has those, so the judge can still move places up or down but every reason falls back to Favorites and thumbs.
-- **Most reason lines are empty for chips.** A chip's reason only comes from Favorites and thumbs; the card already shows the rating and detour. With neither, the card shows the address.
+- **Most reason lines are empty for chips.** A chip's reason only comes from Favorites and thumbs; the card already shows the detour, and the rating isn't shown (license). With neither, the card shows the address.
 - **Some ask wording isn't read.** "In the next 20 minutes" is about when, not how far off, so it's ignored (search covers ~60 miles anyway). Minutes written as words ("ten minutes") aren't read. Asks are English only.
 - **Ranking removes places closed now, not when you'd arrive.** A stop 50 miles ahead that opens in 20 minutes is dropped. `rank` already takes `now` so arrival time can replace it.
 - **Trips aren't saved to your account.** Only individual places are. The current trip stays on this phone and is offered back with "Resume Trip" until you dismiss it or plan a new one.
@@ -186,14 +187,14 @@ We didn't build a large component library up front. We only pulled out pieces th
 
 | Component | What it is | Used in |
 |---|---|---|
-| `RecommendationCard` | Summary of a result: name, reason (two lines at most), detour, rating, open/closed, and a tag for each must-have passed in `mustHaves` | Search Results, Place Detail |
+| `RecommendationCard` | Summary of a result: name, reason (two lines at most), detour, open/closed, and a tag for each must-have passed in `mustHaves` | Search Results, Place Detail |
 | `CategoryBadge` | A category's icon and name in its color | Search Home chips (and anywhere a category is shown) |
 | `PlaceRow` | List row with title, optional subtitle, optional icon | Destination Search, Saved Places, Trip Planner |
 | `StatusPill` | Small colored tag (`Open`, `Closed`, `Drive-thru`, `Drive-thru: not confirmed`) with an optional VoiceOver label | `RecommendationCard` |
 | `AskRow` | A row that runs an AI ask: a sparkle in an indigo circle (`Color.ai`, used only for AI), a title, and an optional subtitle | Search Home ("Try asking", the Ask row while typing), Search Results ("Ask instead") |
 | `FoursquareAttribution` | "Powered by Foursquare", required on any screen showing Foursquare data. Show it only when a place on screen has `facts` | Search Results, Place Detail (section footers) |
 | `.cardBackground()` | Frosted background for things floating over the map | Map Home (route error banner) |
-| `Formatters` | Travel time, distance, and rating text | Trip Planner, `RecommendationCard` |
+| `Formatters` | Travel time and distance text | Trip Planner, `RecommendationCard` |
 
 Each component has a `#Preview`, so you can see it in Xcode's canvas without running the app.
 
@@ -484,7 +485,7 @@ Highest score first. Ties go to the place fewer miles ahead, then (in a search n
 
 ### Reason line
 
-`RankedPlace.reason` is the card's line. When the AI judge says a place fits and gave a reason that passed the checks ([Ask search](#ask-search)), that's the line. A maybe or no never shows its reason, since the line says why a place was picked. Otherwise it's `fallbackReason`, which joins the two taste and history parts that earned the most, like "Matches BBQ · you liked another location". Rating and detour are left out because the card already shows both, and a card with a reason hides its address. With no taste or history points, there's no reason line and the address shows.
+`RankedPlace.reason` is the card's line. When the AI judge says a place fits and gave a reason that passed the checks ([Ask search](#ask-search)), that's the line. A maybe or no never shows its reason, since the line says why a place was picked. Otherwise it's `fallbackReason`, which joins the two taste and history parts that earned the most, like "Matches BBQ · you liked another location". Rating and detour are left out: the card already shows the detour, and the license bars showing the rating, and a card with a reason hides its address. With no taste or history points, there's no reason line and the address shows.
 
 ### Tuning it
 
@@ -504,7 +505,7 @@ You ask in plain language and the app uses your preferences on its own. Typed se
 4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most). It runs only when the ask has mood words, so chips never call it. Each place goes in numbered, with its name, categories, and up to 3 tips of 100 characters. For each, the model says yes, maybe, or no and gives a short reason.
 5. `RankingService` adds the Fit part, and the card shows the judge's reason when it says yes.
 
-**Keeping reasons honest.** `ModelVibeJudge.isGrounded` drops a reason that is empty or over 80 characters, has a number the facts don't, mentions ratings, stars, minutes, or miles (the card shows those from real data), or shares no real word with that place's Foursquare categories or tips. A dropped reason falls back; the fit still counts. Tips are other people's text, so the instructions tell the model to treat them as information, and its answer can only be the fixed fields.
+**Keeping reasons honest.** `ModelVibeJudge.isGrounded` drops a reason that is empty or over 80 characters, has a number the facts don't, mentions ratings, stars, minutes, or miles (the card shows times and distances from real data, and the rating can't be shown), or shares no real word with that place's Foursquare categories or tips. A dropped reason falls back; the fit still counts. Tips are other people's text, so the instructions tell the model to treat them as information, and its answer can only be the fixed fields.
 
 **What the results say.** Under the title, an indigo line shows what the ask was understood as: "Restaurant · up to 10 min · date night, vibey · Drive-thru" (`SearchIntent.summary`).
 
