@@ -14,6 +14,8 @@ extension Color {
 struct AskRow: View {
     let title: String
     var subtitle: String? = nil
+    // Grows with the text size so the sparkle stays inside it.
+    @ScaledMetric(relativeTo: .caption) private var circle: CGFloat = 26
 
     var body: some View {
         Label {
@@ -22,7 +24,7 @@ struct AskRow: View {
             Image(systemName: "sparkles")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
+                .frame(width: circle, height: circle)
                 .background(Color.ai, in: .circle)
         }
     }

@@ -46,6 +46,12 @@ struct SearchResultsView: View {
                         RecommendationCard(recommendation: recommendation, mustHaves: model.search.mustHaves)
                     }
                 }
+
+                // In the list, not over it, so it sits under the summary and "Ask instead".
+                if case .loaded(let found) = model.search.phase, found.isEmpty {
+                    noResults
+                        .listRowBackground(Color.clear)
+                }
             } footer: {
                 if model.search.results.contains(where: { $0.facts != nil }) {
                     FoursquareAttribution()
@@ -54,19 +60,20 @@ struct SearchResultsView: View {
         }
         .animation(.default, value: model.search.results.map(\.id))
         .overlay {
-            switch model.search.phase {
-            case .idle, .loading:
-                EmptyView()
-            case .failed(let message):
+            if case .failed(let message) = model.search.phase {
                 RetryStateView(title: "Search Failed", message: message, retry: model.retrySearch)
-            case .loaded(let found):
-                if found.isEmpty {
-                    ContentUnavailableView.search(text: model.search.title)
-                }
             }
         }
         .navigationTitle(model.search.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // An ask has no spelling to check; rewording or a wider map helps more.
+    private var noResults: some View {
+        let message = model.search.summary == nil ? "Check the spelling or try a new search."
+                                                  : "Try asking another way, or zoom the map out."
+        return ContentUnavailableView("No Results for “\(model.search.title)”", systemImage: "magnifyingglass",
+                                      description: Text(message))
     }
 }
 
@@ -96,5 +103,18 @@ struct SearchResultsView: View {
                                   preferences: ["fun", "good for groups"], request: "Fun dinner for a group")
         model.search.preview(Recommendation.samples, titled: "Fun dinner for a group",
                              rankedBy: intent, summary: intent.summary)
+    }
+}
+
+#Preview("Ask with no results") {
+    NavigationStack {
+        SearchResultsView()
+    }
+    .previewEnvironment { model in
+        model.canAsk = true
+        let intent = SearchIntent(query: "restaurant", category: .restaurant,
+                                  scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: false),
+                                  preferences: ["fun", "good for groups"], request: "Fun dinner for a group")
+        model.search.preview([], titled: "Fun dinner for a group", rankedBy: intent, summary: intent.summary)
     }
 }

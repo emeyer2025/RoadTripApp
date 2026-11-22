@@ -16,6 +16,15 @@ enum AskParser {
         }
     }
 
+    // "cheap tacos near me": here, not down the road, even during a trip.
+    static func wantsNearby(_ text: String) -> Bool {
+        let words = [RankingService.words(text)]
+        return nearbyPhrases.contains { RankingService.matches($0, in: words) }
+    }
+
+    private static let nearbyPhrases = ["near me", "nearby", "near here", "around here", "around me",
+                                        "close by", "closeby", "close to me"]
+
     // A switch, so a new MustHave can't be forgotten here.
     private static func phrases(for mustHave: MustHave) -> [String] {
         switch mustHave {
