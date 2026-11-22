@@ -10,8 +10,8 @@ import Observation
 import SwiftUI
 
 extension PresentationDetent {
-    // Just tall enough for the search bar.
-    static let peek = Self.height(90)
+    // The search bar and one row under it: Your Trip when there's a trip, otherwise the chips.
+    static let peek = Self.height(MapHomeViewModel.peekHeight)
 }
 
 // Shared by the map and its bottom sheet: the camera, how tall the sheet is, and what it's showing.
@@ -23,6 +23,8 @@ final class MapHomeViewModel {
         case place(Place)          // the place itself, so the screen keeps working if it's unsaved
         case tripPlanner
     }
+
+    static let peekHeight: CGFloat = 170
 
     let search: SearchViewModel
     // Ask search needs Apple Intelligence. Settable so previews and tests can show it either way.
@@ -229,6 +231,29 @@ final class MapHomeViewModel {
         // Just the route. `.automatic` fits every pin on the map, and a saved place
         // in another state zooms out so far the route can't be seen.
         frameRoute(tripSession.legs)
+    }
+
+    // A place tapped in the planner opens over it, so Back returns to the planner.
+    func showTripPlace(_ place: Place) {
+        path.append(.place(place))
+    }
+
+    // Under "Your Trip to …" on Search Home: "18 min · 7.8 mi", plus the stops when there are any.
+    var tripSummary: String? {
+        guard tripSession.hasTrip else { return nil }
+        if tripSession.routeErrorMessage != nil { return "No route yet" }
+        guard tripSession.isRouteCurrent else { return "Finding route…" }
+        var parts = [Formatters.travelTime(tripSession.totalTravelTime),
+                     Formatters.distance(tripSession.totalDistance)]
+        let stops = tripSession.items.count - 2
+        if stops > 0 { parts.append(stops == 1 ? "1 stop" : "\(stops) stops") }
+        return parts.joined(separator: " · ")
+    }
+
+    // End on the Your Trip card: no trip, no route line, and the map back on you. Like Apple Maps' End Route.
+    func endTrip() {
+        tripSession.clear()
+        cameraPosition = .userLocation(fallback: .automatic)
     }
 
     func frameRoute(_ legs: [MKRoute]) {

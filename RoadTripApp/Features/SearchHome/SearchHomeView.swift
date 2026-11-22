@@ -20,11 +20,16 @@ struct SearchHomeView: View {
         @Bindable var model = model
         return List {
             if model.search.query.isEmpty {
+                // First, so the lowest sheet height shows it: the route on the map needs a name.
+                currentTrip
                 chips
                 resumeTrip
 
-                Section {
-                    Button("Plan a Trip", systemImage: "car.fill", action: model.openPlanner)
+                // With a trip, the Your Trip card opens the planner instead.
+                if !tripSession.hasTrip {
+                    Section {
+                        Button("Plan a Trip", systemImage: "car.fill", action: model.openPlanner)
+                    }
                 }
 
                 if model.canAsk {
@@ -104,6 +109,30 @@ struct SearchHomeView: View {
             }
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+        } footer: {
+            // Chips search along the route when there is one, so the results change; this says why.
+            if tripSession.isRouteCurrent {
+                Text("Searching along your route")
+            }
+        }
+    }
+
+    // The trip on the map, so its route line has a name and a way back to the planner.
+    @ViewBuilder
+    private var currentTrip: some View {
+        if tripSession.hasTrip, let destination = tripSession.items.last {
+            Section {
+                HStack {
+                    Button(action: model.openPlanner) {
+                        PlaceRow(title: "Your Trip to \(destination.name)",
+                                 subtitle: model.tripSummary, systemImage: "car.fill")
+                    }
+                    Spacer()
+                    Button("End", role: .destructive, action: model.endTrip)
+                        .accessibilityLabel("End Trip")
+                }
+                .buttonStyle(.borderless)   // two buttons in one row, each tapped on its own
+            }
         }
     }
 
@@ -175,6 +204,16 @@ struct SearchHomeView: View {
         SearchHomeView()
     }
     .previewEnvironment { $0.canAsk = true }
+}
+
+#Preview("With a trip") {
+    NavigationStack {
+        SearchHomeView()
+    }
+    .previewEnvironment { model in
+        model.planTrip(to: Recommendation.samples[0].place)
+        model.path = []
+    }
 }
 
 #Preview("Typing an ask") {

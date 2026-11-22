@@ -70,6 +70,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | Offline changes to saved places, visits, and settings sync as soon as signal returns, or when you reopen the app (`ConnectionMonitor`) |
 | Nov 22 | A trip's pins (start, stops, destination) open Place Detail on top of the planner, and a saved place in the trip shows one pin, not two |
 | Nov 22 | Chips with no trip search only the visible map, so the map stays zoomed near you instead of fitting places miles away |
+| Nov 22 | A "Your Trip to …" card on Search Home (time, distance, stops, End) whenever there's a trip; chips say when they search along the route. Planner rows open Place Detail, and an Edit button shows the reorder handles |
 
 ### Known limitations
 
@@ -97,7 +98,6 @@ Both change the live project, so tell the team first.
 - **Trips aren't saved to your account.** The current trip stays on this phone and is offered back with "Resume Trip".
 - **Start Trip only works from Current Location,** and only shows the route on the map; there's no turn-by-turn yet.
 - **Moving doesn't reroute.** A trip routes again only when the trip changes.
-- **Trip Planner rows don't open their place yet.** Tap the place's pin on the map instead.
 
 **Accounts and sync**
 

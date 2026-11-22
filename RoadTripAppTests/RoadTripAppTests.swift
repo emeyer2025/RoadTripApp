@@ -448,6 +448,15 @@ struct TripPlannerViewModelTests {
         guard case .locationDenied = status else { Issue.record("expected locationDenied, got \(status)"); return }
     }
 
+    // A place opens its details; Current Location as the start changes the start.
+    @Test func tappingARowOpensItsPlace() {
+        let viewModel = TripPlannerViewModel()
+        #expect(viewModel.tap(TripItem(.currentLocation), at: 0) == .changeStart)
+        #expect(viewModel.tap(TripItem(.place(home)), at: 0) == .open(home))
+        #expect(viewModel.tap(TripItem(.place(raleigh)), at: 2) == .open(raleigh))
+        #expect(viewModel.tap(TripItem(.currentLocation), at: 1) == nil)   // moved off the start: nothing to show
+    }
+
     @Test func firstRowIconShowsWhatKindOfStartItIs() {
         let viewModel = TripPlannerViewModel()
         #expect(viewModel.icon(for: TripItem(.currentLocation), at: 0) == "location.fill")
@@ -854,6 +863,48 @@ struct MapHomeTripTests {
         #expect(model.path == [.tripPlanner, .place(raleigh)])
         model.mapSelection = home.id   // the start pin too
         #expect(model.path == [.tripPlanner, .place(home)])
+    }
+
+    @Test func tappingAPlannerRowOpensItOverThePlanner() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        let model = mapHome(session)
+        model.openPlanner()
+
+        model.showTripPlace(raleigh)
+        #expect(model.path == [.tripPlanner, .place(raleigh)])
+    }
+
+    @Test func tripSummaryShowsTimeDistanceAndStops() async {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(), routeDelay: .zero,
+                                  routeLeg: { _, _, _ in MKRoute() })
+        let model = mapHome(session)
+        #expect(model.tripSummary == nil)
+
+        session.setStart(.place(home))
+        session.add(wilmington)
+        #expect(model.tripSummary == "Finding route…")
+        await session.routeUpdateFinished()
+        let timeAndDistance = "\(Formatters.travelTime(0)) · \(Formatters.distance(0))"
+        #expect(model.tripSummary == timeAndDistance)
+
+        session.insertStop(raleigh)
+        session.insertStop(sheetz)
+        await session.routeUpdateFinished()
+        #expect(model.tripSummary == timeAndDistance + " · 2 stops")
+    }
+
+    @Test func endTripClearsTheTrip() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        let model = mapHome(session)
+
+        model.endTrip()
+        #expect(!session.hasTrip)
+        #expect(model.tripSummary == nil)
+        #expect(model.cameraPosition.followsUserLocation)
     }
 
     // One pin per place: a saved place that's in the trip shows only the trip's pin.
