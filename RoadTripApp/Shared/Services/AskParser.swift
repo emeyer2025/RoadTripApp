@@ -24,17 +24,45 @@ enum AskParser {
         }
     }
 
-    // "under 10 min", "15 minutes", "5-minute": the most minutes off the route you'll go, 1–60.
-    // "in the next 20 minutes" is about when, not how far off, so it's skipped.
+    // "under 10 min", "15 minutes", "5-minute", or the same in words ("ten minutes", "twenty-five min"):
+    // the most minutes off the route you'll go, 1–60.
+    // "in the next 20 minutes" (or "next ten") is about when, not how far off, so it's skipped.
     static func maxDetour(in text: String) -> Int? {
         let pattern = try! Regex(#"\b(next\s+)?(\d{1,3})\s*-?\s*(?:mins?|minutes?)\b"#)
-        for match in text.lowercased().matches(of: pattern) {
+        for match in plainNumbers(text.lowercased()).matches(of: pattern) {
             guard match.output[1].substring == nil,
                   let number = match.output[2].substring, let minutes = Int(number),
                   (1...60).contains(minutes) else { continue }
             return minutes
         }
         return nil
+    }
+
+    private static let units = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+    private static let teens = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+                                "sixteen", "seventeen", "eighteen", "nineteen"]
+    private static let tens = ["twenty", "thirty", "forty", "fifty", "sixty"]
+    private static let numberWords: [String: Int] = Dictionary(uniqueKeysWithValues:
+        (units + teens).enumerated().map { ($1, $0 + 1) } + tens.enumerated().map { ($1, $0 * 10 + 20) })
+
+    // Number words to digits ("twenty-five" → "25"), and typographic hyphens to "-", so the minutes rule
+    // reads them all alike. Lowercase text only. English only, up to sixty; larger numbers are out of
+    // range anyway. Future wording ("half an hour") belongs here too.
+    static func plainNumbers(_ text: String) -> String {
+        // Pasted text can have a non-breaking hyphen, which would split "twenty‑five" into 20 and 5.
+        let text = text.replacing(try! Regex("[‐‑‒–]"), with: "-")
+        // Tens first, so "twenty five" is 25 and not "20 5". \b keeps "often" and "someone" as they are.
+        let tensAndUnit = try! Regex(#"\b(\#(tens.joined(separator: "|")))(?:[\s-]+(\#(units.joined(separator: "|"))))?\b"#)
+        let single = try! Regex(#"\b(\#((units + teens).joined(separator: "|")))\b"#)
+        return text
+            .replacing(tensAndUnit) { match in
+                let ten = match.output[1].substring.flatMap { numberWords[String($0)] } ?? 0
+                let unit = match.output[2].substring.flatMap { numberWords[String($0)] } ?? 0
+                return String(ten + unit)
+            }
+            .replacing(single) { match in
+                match.output[1].substring.flatMap { numberWords[String($0)] }.map(String.init) ?? ""
+            }
     }
 
     // Checked in this order, so "drive through coffee" is Coffee and "fast food" isn't Restaurant.

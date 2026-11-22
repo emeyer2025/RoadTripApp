@@ -72,6 +72,33 @@ struct AskParserTests {
         #expect(AskParser.maxDetour(in: "a 5-minute detour") == 5)
     }
 
+    @Test(arguments: [("pizza ten minutes away", 10), ("tacos under fifteen min", 15),
+                      ("a five-minute detour", 5), ("bbq within twenty five minutes", 25),
+                      ("bbq within twenty-five minutes", 25), ("a twenty-five-minute detour", 25),
+                      ("Coffee within Sixty minutes", 60)])
+    func minutesWrittenAsWordsAreRead(ask: String, minutes: Int) {
+        #expect(AskParser.maxDetour(in: ask) == minutes)
+    }
+
+    @Test func numberWordsFollowTheSameRules() {
+        #expect(AskParser.maxDetour(in: "gas in the next ten minutes") == nil)
+        #expect(AskParser.maxDetour(in: "gas in the next twenty-five minutes") == nil)
+        #expect(AskParser.maxDetour(in: "pizza within sixty five minutes") == nil)   // over 60
+        #expect(AskParser.maxDetour(in: "pizza within seventy minutes") == nil)
+        #expect(AskParser.maxDetour(in: "often busy, someone said it's good") == nil)
+    }
+
+    // Pasted text can have a non-breaking hyphen instead of "-".
+    @Test func typographicHyphensReadLikePlainOnes() {
+        #expect(AskParser.maxDetour(in: "a twenty‑five minute detour") == 25)
+        #expect(AskParser.maxDetour(in: "a 5‑minute detour") == 5)
+    }
+
+    @Test func wordMinutesSetTheDetourLimit() {
+        let intent = AskService.intent(for: "bbq within fifteen minutes", answer: nil, scope: alongRoute)
+        #expect(maxDetour(intent) == 15)
+    }
+
     @Test func avoidTollsIsKept() {
         let intent = AskService.intent(for: "bbq within 15 min", answer: nil,
                                        scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: true))
@@ -130,6 +157,10 @@ struct AskAnswerTests {
         let messy = answer(words: "restaurant", [" Fun ", "fun", "", String(repeating: "a", count: 51), "Restaurant",
                                                  "drive-thru", "under 10 min", "cozy", "quiet", "loud", "cheap"])
         #expect(messy.cleanPreferences == ["Fun", "cozy", "quiet", "loud"])
+    }
+
+    @Test func minutesInWordsAreNotMoods() {
+        #expect(answer(words: "restaurant", ["ten minutes", "cozy"]).cleanPreferences == ["cozy"])
     }
 
     @Test func noCategoryFromTheModelFallsBackToTheRules() {

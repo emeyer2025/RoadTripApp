@@ -65,6 +65,7 @@ Both change the live project, so tell the team first.
 | Nov 20 | Visited Places in Settings (placeholder screen), and a first-launch welcome screen that explains location before iOS asks. The app is named **RoadTrip** on the home screen |
 | Nov 21 | Favorites and Avoid editing in Settings, with counts, swipe to delete, and messages for repeats, moves, and invalid words |
 | Nov 22 | The Foursquare rating is hidden on cards (license §2.3); ranking still uses it |
+| Nov 22 | Asks read minutes written as words ("ten minutes", "twenty-five min") and typographic hyphens |
 
 ### Known limitations
 
@@ -81,7 +82,7 @@ Both change the live project, so tell the team first.
 - **Typed searches don't use your preferences.** They keep MapKit's order on purpose. Chips and asks do.
 - **Ask search needs Apple Intelligence** (iPhone 15 Pro or newer, iOS 26+, turned on). Without it, every Ask feature is hidden and the search bar says "Search Maps".
 - **Most chip reason lines are empty.** A chip's reason comes only from Favorites and thumbs; with neither, the card shows the address.
-- **Some ask wording isn't read.** "In the next 20 minutes" is ignored, minutes written as words ("ten minutes") aren't read, and asks are English only.
+- **Some ask wording isn't read.** "In the next 20 minutes" is ignored on purpose (it's about when, not how far off), times in hours ("half an hour") aren't read, and asks are English only.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
 - **Visits can't be edited in the app yet.** Ranking uses them, but the Been here? control and Visited list aren't built.
@@ -361,7 +362,7 @@ The card's line is the AI judge's reason when it says a place fits and the reaso
 **How an ask runs.**
 
 1. `AskService` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) picks the category, 1–3 words to search the map for, and up to 4 mood words.
-2. `AskParser` always sets the **must-haves** (drive-thru, open now) and the **detour limit** ("under 10 min"). They remove places, so they come from keyword rules, never the model. If the model fails or takes over 8 seconds, the rules pick the category too.
+2. `AskParser` always sets the **must-haves** (drive-thru, open now) and the **detour limit** ("under 10 min", "ten minutes"). They remove places, so they come from keyword rules, never the model. If the model fails or takes over 8 seconds, the rules pick the category too.
 3. `SearchPipeline` runs it as a ranked search, like a chip.
 4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most), only when the ask has mood words. For each, it says yes, maybe, or no with a short reason.
 5. `RankingService` adds the Fit part, and the card shows the reason on a yes.
