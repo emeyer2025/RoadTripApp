@@ -287,9 +287,10 @@ final class MapHomeViewModel {
         path = [.results]
         detent = .medium
         searchTask = Task {
-            let found = await run(search, route, location)
+            _ = await run(search, route, location)
             guard !Task.isCancelled else { return }
-            frame(found.map(\.place))
+            // The pins on the map, not everything found: ranking can remove some (closed, thumbs down).
+            frame(search.results.map(\.place))
         }
     }
 
