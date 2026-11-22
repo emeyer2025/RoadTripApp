@@ -25,7 +25,7 @@ An iOS app (SwiftUI + MapKit, iOS 18.5+) that finds food, gas, and coffee along 
 
 ## Code rules
 
-- **MVVM.** ViewModels are `@MainActor @Observable final class <Screen>ViewModel`. A view creates its own with `@State private var viewModel = ...`. App-wide state (`TripSession`, `MapHomeViewModel`, `SettingsStore`, `SavedPlacesStore`, `FeedbackStore`, `LocationManager`) is created in `RoadTripAppApp` and passed through `.environment`.
+- **MVVM.** ViewModels are `@MainActor @Observable final class <Screen>ViewModel`. A view creates its own with `@State private var viewModel = ...`. App-wide state (`TripSession`, `MapHomeViewModel`, `SettingsStore`, `SavedPlacesStore`, `FeedbackStore`, `LocationManager`) is created in `RoadTripAppApp` and passed through `.environment`. `ConnectionMonitor` (online or not) is also created there, once; it isn't in `.environment` yet, so if a view needs it, add it there instead of making a second one.
 - **Views never call services.** Only `SavedPlacesRepository`, `SettingsRepository`, `FeedbackRepository`, and `PlaceFactsRepository` talk to Supabase. Only the ViewModels, stores, and the search pipeline's `FactsAddingSource` call them.
 - **Folders by feature.** A screen's View and ViewModel go in `Features/<Screen>/`. Anything used by two or more features goes in `Shared/` (Models, Services, Components, Utilities).
 - **Check `Shared/Components/` before building UI.** Reuse `RecommendationCard`, `PlaceRow`, `CategoryBadge`, `StatusPill`, `.cardBackground()`, the loading placeholders, and the retry views.
