@@ -429,6 +429,7 @@ We also stopped treating lost signal as "no results." If every lookup fails, the
 
 - **Default max detour** limits along-route search.
 - **Avoid tolls** changes planned routes and detour times.
+- **Favorites** move matching places up in chips and asks, and **Avoid** hides them. Typed searches use neither.
 
 ### Testing
 

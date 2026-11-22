@@ -107,7 +107,8 @@ private struct SettingsWordListSection: View {
                 TextField("Word or name", text: Binding(
                     get: { draft },
                     set: { draft = $0; result = nil }))
-                    .accessibilityLabel("Add to \(title)")
+                    .accessibilityLabel("New word for \(title)")
+                    .autocorrectionDisabled()   // so names like Chick-fil-A aren't "fixed"
                     .submitLabel(.done)
                     .onSubmit(addWord)
                 Button("Add", action: addWord)
@@ -119,7 +120,6 @@ private struct SettingsWordListSection: View {
                 Text(message)
                     .font(.footnote)
                     .foregroundStyle(isRejected ? Color.red : Color.secondary)
-                    .accessibilityAddTraits(.updatesFrequently)
             }
         } header: {
             Text("\(title) (\(words.count) of \(UserSettings.maxWords))")
@@ -156,23 +156,25 @@ private struct SettingsPreviewBackend: SettingsBackend {
     func save(_ settings: UserSettings) async throws {}
 }
 
+// The preview store goes inside .previewEnvironment(), because the environment value
+// closest to the view wins; outside, the default store would replace it.
 #Preview("Favorites and Avoid") {
     NavigationStack {
         SettingsView()
     }
-    .previewEnvironment()
     .environment(SettingsStore(
         repository: SettingsPreviewBackend(settings: UserSettings(favorites: ["BBQ", "Chick-fil-A"], avoid: ["Sushi"])),
         defaults: UserDefaults(suiteName: "SettingsPreview-\(UUID())")!))
+    .previewEnvironment()
 }
 
 #Preview("Empty word lists") {
     NavigationStack {
         SettingsView()
     }
-    .previewEnvironment()
     .environment(SettingsStore(
         repository: SettingsPreviewBackend(settings: UserSettings()),
         defaults: UserDefaults(suiteName: "SettingsPreview-\(UUID())")!))
+    .previewEnvironment()
 }
 #endif
