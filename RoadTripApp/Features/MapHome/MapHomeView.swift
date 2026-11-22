@@ -100,7 +100,7 @@ struct MapHomeView: View {
 
     // Roughly how much of the map the sheet covers. At full height the map is hidden anyway.
     private var sheetHeight: CGFloat {
-        model.detent == .peek ? 90 : mapHeight / 2
+        model.detent == .peek ? MapHomeViewModel.peekHeight : mapHeight / 2
     }
 
     // Other sheets must be presented from in here; the map can't present while this sheet is up.

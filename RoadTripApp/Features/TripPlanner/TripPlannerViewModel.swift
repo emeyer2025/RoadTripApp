@@ -57,6 +57,18 @@ final class TripPlannerViewModel {
         return item.isCurrentLocation ? "location.fill" : "circle"
     }
 
+    // What tapping a row does. A place opens its details over the planner; Current Location
+    // as the start has nothing to show, so it changes the start. A place start has a Change button instead.
+    enum RowTap: Equatable {
+        case open(Place)
+        case changeStart
+    }
+
+    func tap(_ item: TripItem, at index: Int) -> RowTap? {
+        if let place = item.place { return .open(place) }
+        return index == 0 ? .changeStart : nil
+    }
+
     // Shown under Start Trip when the route can be seen but not driven yet.
     func startTripHint(for trip: TripSession) -> String? {
         guard trip.hasTrip, !trip.startsAtCurrentLocation else { return nil }

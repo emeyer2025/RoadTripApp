@@ -53,7 +53,13 @@ struct TripPlannerView: View {
                 }
             }
         }
-        .navigationTitle("Plan a Trip")
+        .navigationTitle(tripSession.hasTrip ? "Your Trip" : "Plan a Trip")
+        .toolbar {
+            // Long press and drag reorders too, but nothing on screen says so. Edit shows the handles.
+            if tripSession.hasTrip {
+                EditButton()
+            }
+        }
         .sheet(item: $viewModel.picker) { picker in
             NavigationStack {
                 placePicker(picker)
@@ -61,22 +67,39 @@ struct TripPlannerView: View {
         }
     }
 
-    // Tapping the first row changes the starting point. A tap gesture instead of a Button
-    // keeps it looking like the rows below it.
+    // Tapping a place opens its details over the planner; tapping Current Location as the start changes it.
+    // A tap gesture instead of a Button keeps the rows looking alike and leaves drag to reorder working.
     private func row(for item: TripItem, at index: Int) -> some View {
-        LabeledContent {
-            if let time = viewModel.legTimeText(to: index, in: tripSession) {
-                Text(time)
+        let tap = viewModel.tap(item, at: index)
+        return LabeledContent {
+            HStack {
+                if index == 0, item.place != nil {
+                    Button("Change") { viewModel.picker = .start }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Change Starting Point")
+                } else if let time = viewModel.legTimeText(to: index, in: tripSession) {
+                    Text(time)
+                }
+                if case .open = tap {
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.bold())
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
         } label: {
             PlaceRow(title: item.name, systemImage: viewModel.icon(for: item, at: index))
         }
         .contentShape(.rect)
         .onTapGesture {
-            if index == 0 { viewModel.picker = .start }
+            switch tap {
+            case .open(let place): mapHome.showTripPlace(place)
+            case .changeStart: viewModel.picker = .start
+            case nil: break
+            }
         }
-        .accessibilityAddTraits(index == 0 ? .isButton : [])
-        .accessibilityHint(index == 0 ? "Changes the starting point" : "")
+        .accessibilityAddTraits(tap == nil ? [] : .isButton)
+        .accessibilityHint(tap == .changeStart ? "Changes the starting point" : "")
     }
 
     @ViewBuilder
