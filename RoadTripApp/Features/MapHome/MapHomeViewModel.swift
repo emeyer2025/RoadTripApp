@@ -155,7 +155,7 @@ final class MapHomeViewModel {
         guard canAsk, !text.isEmpty else { return }
         repeatLastSearch = { [weak self] in self?.ask(text) }
         typedSearch = nil
-        let scope = searchScope
+        let scope = AskParser.wantsNearby(text) ? nearbyScope : searchScope
         startSearch { search, route, location in
             await search.ask(text, scope: scope, route: route, from: location)
         }
@@ -269,6 +269,12 @@ final class MapHomeViewModel {
         } else {
             .near(search.region ?? MKCoordinateRegion(.world))
         }
+    }
+
+    // An ask for "near me": about 5 miles around you, or the visible map when your location isn't known.
+    private var nearbyScope: SearchScope {
+        guard let here = locationManager.currentLocation else { return .near(search.region ?? MKCoordinateRegion(.world)) }
+        return .near(MKCoordinateRegion(center: here, latitudinalMeters: 8_000, longitudinalMeters: 8_000))
     }
 
     private func showResults(_ intent: SearchIntent, titled title: String, ranked: Bool) {

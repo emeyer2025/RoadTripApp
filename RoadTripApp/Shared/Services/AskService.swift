@@ -7,8 +7,8 @@ import Foundation
 import FoundationModels
 
 // Reads a plain-language ask ("fun spot for my friends under 10 min") into a SearchIntent.
-// The on-device model picks the kind of place, the map search, and your mood words; AskParser's rules
-// add the must-haves and detour limit. Without the model, the rules do it all and there are no mood words.
+// The on-device model picks the kind of place and your mood words; AskParser's rules pick the map search
+// and add the must-haves and detour limit. Without the model, the rules do it all and there are no mood words.
 struct AskService {
     // Apple Intelligence on: iPhone 15 Pro or newer, iOS 26 or later, turned on in Settings.
     static var isAvailable: Bool {
@@ -33,13 +33,16 @@ struct AskService {
         let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // The rules only fill a gap: the model's category when it gave one.
         let category = answer?.placeCategory ?? AskParser.category(in: request)
-        let query = answer?.cleanSearchWords ?? AskParser.searchWords(in: request, category: category)
+        // The rules' map search ("restaurant", "tacos") beats the model's: in the app it sent "dinner group"
+        // and "tacos cheap", which MapKit can't match. The model's words only help when there's no category.
+        let modelWords = category == nil ? answer?.cleanSearchWords : nil
+        let query = modelWords ?? AskParser.searchWords(in: request, category: category)
         var scope = scope
         if case .alongRoute(_, let avoidTolls) = scope, let minutes = AskParser.maxDetour(in: request) {
             scope = .alongRoute(maxDetourMinutes: minutes, avoidTolls: avoidTolls)
         }
         return SearchIntent(query: query, category: category, scope: scope,
-                            preferences: answer?.cleanPreferences ?? [],
+                            preferences: answer?.preferences(in: request) ?? [],
                             mustHaves: AskParser.mustHaves(in: request), request: request)
     }
 
@@ -86,6 +89,24 @@ struct AskAnswer: Equatable, Sendable {
             return word
         }
         return Array(kept.prefix(4))
+    }
+
+    // Only mood words you used: the model adds "good" or "cozy" on its own. One real word is enough,
+    // so "good for groups" stays for "dinner for a group". Filler words like "for" don't count.
+    func preferences(in request: String) -> [String] {
+        let asked = Set(RankingService.words(request).map(Self.stem))
+        return cleanPreferences.filter { preference in
+            RankingService.words(preference).map(Self.stem).contains { word in
+                word.count >= 3 && !Self.fillerWords.contains(word) && asked.contains(word)
+            }
+        }
+    }
+
+    private static let fillerWords: Set<String> = ["the", "and", "for", "with", "you", "your", "good", "great",
+                                                   "nice", "best", "place", "spot"]
+    // "groups" matches "group". Plurals only, like the AI judge's check.
+    private static func stem(_ word: String) -> String {
+        word.count > 3 && word.hasSuffix("s") ? String(word.dropLast()) : word
     }
 }
 

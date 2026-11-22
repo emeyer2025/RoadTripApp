@@ -99,6 +99,17 @@ struct AskParserTests {
         #expect(maxDetour(intent) == 15)
     }
 
+    @Test(arguments: ["cheap tacos near me", "coffee nearby", "gas around here", "pizza close by",
+                      "anything near here?"])
+    func nearMeMeansHere(ask: String) {
+        #expect(AskParser.wantsNearby(ask))
+    }
+
+    @Test(arguments: ["food stop on the way", "bbq near Asheville", "nearly out of gas", "coffee in ten minutes"])
+    func otherAsksFollowTheTrip(ask: String) {
+        #expect(!AskParser.wantsNearby(ask))
+    }
+
     @Test func avoidTollsIsKept() {
         let intent = AskService.intent(for: "bbq within 15 min", answer: nil,
                                        scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: true))
@@ -166,7 +177,38 @@ struct AskAnswerTests {
     @Test func noCategoryFromTheModelFallsBackToTheRules() {
         let intent = AskService.intent(for: "fill up the tank", answer: answer("none", words: "gas"), scope: alongRoute)
         #expect(intent.category == .gas)
-        #expect(intent.query == "gas")
+        #expect(intent.query == "gas station")
+    }
+
+    // Seen in the app: "dinner group" found nothing and "tacos cheap" found pizza.
+    @Test(arguments: [("Fun dinner for a group", "restaurant", "dinner group", "restaurant"),
+                      ("cheap tacos near me", "fastFood", "tacos cheap", "tacos"),
+                      ("Food stop on the way", "restaurant", "food place", "restaurant")])
+    func theRulesPickTheMapSearch(ask: String, category: String, modelWords: String, search: String) {
+        let intent = AskService.intent(for: ask, answer: answer(category, words: modelWords), scope: alongRoute)
+        #expect(intent.query == search)
+    }
+
+    @Test func modelWordsSearchWhenThereIsNoCategory() {
+        let intent = AskService.intent(for: "somewhere to buy books", answer: answer("none", words: "bookstore"),
+                                       scope: nearby)
+        #expect(intent.category == nil)
+        #expect(intent.query == "bookstore")
+    }
+
+    // The model added "cozy" and "good" to asks that didn't say them.
+    @Test func moodWordsMustBeInTheAsk() {
+        let dinner = AskService.intent(for: "Fun dinner for a group",
+                                       answer: answer(words: "dinner", ["fun", "cozy", "good for groups"]),
+                                       scope: alongRoute)
+        #expect(dinner.preferences == ["fun", "good for groups"])
+        let stop = AskService.intent(for: "Food stop on the way", answer: answer(words: "food", ["good"]), scope: alongRoute)
+        #expect(stop.preferences.isEmpty)
+    }
+
+    @Test func fillerWordsDontGroundAMood() {
+        #expect(answer(words: "restaurant", ["good for families"]).preferences(in: "dinner for a group").isEmpty)
+        #expect(answer(words: "coffee", ["good"]).preferences(in: "good coffee").isEmpty)
     }
 
     @Test func mustHavesAndDetourNeverComeFromTheModel() {

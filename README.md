@@ -71,6 +71,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | A trip's pins (start, stops, destination) open Place Detail on top of the planner, and a saved place in the trip shows one pin, not two |
 | Nov 22 | Chips with no trip search only the visible map, so the map stays zoomed near you instead of fitting places miles away |
 | Nov 22 | A "Your Trip to …" card on Search Home (time, distance, stops, End) whenever there's a trip; chips say when they search along the route. Planner rows open Place Detail, and an Edit button shows the reorder handles |
+| Nov 22 | Ask search tried in the app (iPhone Duo simulator, Apple Intelligence): the model takes about 1 s. Fixes from it: the keyword rules pick the map search, mood words must be in the ask, "near me" searches near you even on a trip, and No Results sits under the summary instead of over it |
 
 ### Known limitations
 
@@ -109,7 +110,7 @@ Both change the live project, so tell the team first.
 
 - Start Trip hands the route to Apple Maps for turn-by-turn
 - A "Been here? 👍 👎" control on Place Detail, using `FeedbackStore` (`toggleLiked` for the thumbs, so re-tapping clears it like the Visited list)
-- Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its answers read well
+- Try Ask search on a real Apple Intelligence phone (the simulator took about 1 s to read an ask, and 3–9 s for the whole search)
 - Drive time on the place screen's Directions button
 - Trip summary before you leave
 - Sign in with Apple, keeping the same account (email-code sign-in is on hold)
@@ -368,8 +369,8 @@ The card's line is the AI judge's reason when it says a place fits and the reaso
 
 **How an ask runs.**
 
-1. `AskService` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) picks the category, 1–3 words to search the map for, and up to 4 mood words.
-2. `AskParser` always sets the **must-haves** (drive-thru, open now) and the **detour limit** ("under 10 min", "ten minutes"). They remove places, so they come from keyword rules, never the model. If the model fails or takes over 8 seconds, the rules pick the category too.
+1. `AskService` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) picks the category and up to 4 mood words. A mood word is kept only if one of its real words is in the ask: the model tends to add "good" or "cozy" on its own.
+2. `AskParser` always sets the **map search** (a dish like "tacos", or the category's search like "restaurant"), the **must-haves** (drive-thru, open now), and the **detour limit** ("under 10 min", "ten minutes"). In the app, the model's own map words ("dinner group", "tacos cheap") found nothing or the wrong places, so they're used only when there's no category. "Near me", "nearby", or "around here" searches about 5 miles around you, even during a trip. If the model fails or takes over 8 seconds, the rules pick the category too.
 3. `SearchPipeline` runs it as a ranked search, like a chip.
 4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most), only when the ask has mood words. For each, it says yes, maybe, or no with a short reason.
 5. `RankingService` adds the Fit part, and the card shows the reason on a yes.
