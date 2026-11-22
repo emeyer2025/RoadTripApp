@@ -135,6 +135,17 @@ struct FeedbackStoreTests {
         #expect(server.rows.first?.liked == true)
     }
 
+    @Test func tappingTheSameThumbClearsIt() {
+        let store = FeedbackStore(repository: FakeFeedbackBackend(), directory: emptyFolder())
+        store.toggleLiked(true, for: place("Sheetz"))
+        #expect(store.feedback(for: "Sheetz")?.liked == true)
+        store.toggleLiked(false, for: place("Sheetz"))
+        #expect(store.feedback(for: "Sheetz")?.liked == false)
+        store.toggleLiked(false, for: place("Sheetz"))
+        #expect(store.feedback(for: "Sheetz")?.liked == nil)
+        #expect(store.feedback(for: "Sheetz") != nil)   // still visited
+    }
+
     @Test func visitingAgainMovesItFirstAndKeepsTheThumbs() async {
         let server = FakeFeedbackBackend()
         server.rows = [
