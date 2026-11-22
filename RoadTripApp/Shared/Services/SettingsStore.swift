@@ -66,6 +66,12 @@ final class SettingsStore {
         }
     }
 
+    // When signal returns or the app reopens, so an unsent change or failed load gets another try.
+    func retryIfNeeded() async {
+        guard hasUnsyncedChanges || errorMessage != nil else { return }
+        await load()
+    }
+
     // Keeps the change on the phone right away, then waits for the
     // user to stop tapping (e.g. the detour stepper) before saving once.
     func scheduleSave() {

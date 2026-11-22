@@ -702,6 +702,28 @@ struct SettingsStoreTests {
         #expect(store.errorMessage == nil)
     }
 
+    @Test func retryDoesNothingWhenEverythingSynced() async {
+        let server = FakeSettingsBackend()
+        let store = SettingsStore(repository: server, defaults: emptyDefaults())
+        await store.load()
+        await store.retryIfNeeded()
+        #expect(server.loads == 1)
+        #expect(server.saves.isEmpty)
+    }
+
+    @Test func retrySendsAChangeMadeOffline() async throws {
+        let server = FakeSettingsBackend()
+        server.offline = true
+        let change = UserSettings(defaultMaxDetourMinutes: 25)
+        let store = SettingsStore(repository: server, defaults: try defaultsWithUnsyncedChange(change))
+        await store.load()
+
+        server.offline = false    // signal is back
+        await store.retryIfNeeded()
+        #expect(server.saves == [change])
+        #expect(store.errorMessage == nil)
+    }
+
     @Test func wordListChangesReachTheServer() async {
         let server = FakeSettingsBackend()
         let store = SettingsStore(repository: server, defaults: emptyDefaults())
@@ -732,8 +754,10 @@ private final class FakeSettingsBackend: SettingsBackend {
     var offline = false             // every call fails like a lost signal
     var refusesSaves = false        // the "database" turns every save down
     private(set) var saves: [UserSettings] = []
+    private(set) var loads = 0
 
     func load() async throws -> UserSettings {
+        loads += 1
         if offline { throw URLError(.notConnectedToInternet) }
         return saved
     }
