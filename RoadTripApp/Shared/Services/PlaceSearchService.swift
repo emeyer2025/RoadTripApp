@@ -13,7 +13,7 @@ struct PlaceSearchService {
                    categories: [MKPointOfInterestCategory]? = nil,
                    near center: CLLocationCoordinate2D,
                    radiusMeters: CLLocationDistance = 5_000) async throws -> [MKMapItem] {
-        let request = makeRequest(query: query, categories: categories)
+        let request = Self.makeRequest(query: query, categories: categories)
         request.resultTypes = .pointOfInterest
         request.region = MKCoordinateRegion(center: center,
                                             latitudinalMeters: radiusMeters * 2,
@@ -25,14 +25,23 @@ struct PlaceSearchService {
     func findDestinations(query: String,
                           categories: [MKPointOfInterestCategory]? = nil,
                           in visibleRegion: MKCoordinateRegion?) async throws -> [MKMapItem] {
+        try await run(Self.destinationsRequest(query: query, categories: categories, in: visibleRegion))
+    }
+
+    // A chip means "coffee here", so MapKit must stay inside the visible map: as only a hint, it
+    // returns places miles away and the camera zooms out to fit them. Typed text stays a hint,
+    // so "Chick-fil-A" or an address in another town still turns up.
+    static func destinationsRequest(query: String,
+                                    categories: [MKPointOfInterestCategory]?,
+                                    in visibleRegion: MKCoordinateRegion?) -> MKLocalSearch.Request {
         let request = makeRequest(query: query, categories: categories)
         let hasCategories = !(categories ?? []).isEmpty
         request.resultTypes = hasCategories ? .pointOfInterest : [.pointOfInterest, .address]
         if let visibleRegion {
             request.region = visibleRegion
         }
-        request.regionPriority = .default
-        return try await run(request)
+        request.regionPriority = hasCategories ? .required : .default
+        return request
     }
 
     func search(for completion: MKLocalSearchCompletion) async throws -> [MKMapItem] {
@@ -41,7 +50,7 @@ struct PlaceSearchService {
 
 // Helpers
     
-    private func makeRequest(query: String,
+    private static func makeRequest(query: String,
                              categories: [MKPointOfInterestCategory]?) -> MKLocalSearch.Request {
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query

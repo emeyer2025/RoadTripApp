@@ -69,6 +69,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | Asks read minutes written as words ("ten minutes", "twenty-five min") and typographic hyphens |
 | Nov 22 | Offline changes to saved places, visits, and settings sync as soon as signal returns, or when you reopen the app (`ConnectionMonitor`) |
 | Nov 22 | A trip's pins (start, stops, destination) open Place Detail on top of the planner, and a saved place in the trip shows one pin, not two |
+| Nov 22 | Chips with no trip search only the visible map, so the map stays zoomed near you instead of fitting places miles away |
 
 ### Known limitations
 
@@ -88,6 +89,7 @@ Both change the live project, so tell the team first.
 - **Some ask wording isn't read.** "In the next 20 minutes" is ignored on purpose (it's about when, not how far off), times in hours ("half an hour") aren't read, and asks are English only.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
+- **A chip with no trip searches only the visible map.** Zoomed in where there's no café, Coffee finds nothing; zoom out and tap it again. Typed searches can still reach past the map.
 - **Places can't be marked visited yet.** The Visited list can rate and delete visits, but the Been here? control on Place Detail isn't built, so nothing adds one.
 
 **Trips**
