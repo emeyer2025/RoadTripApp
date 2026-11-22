@@ -65,6 +65,7 @@ Both change the live project, so tell the team first.
 | Nov 20 | Visited Places in Settings (placeholder screen), and a first-launch welcome screen that explains location before iOS asks. The app is named **RoadTrip** on the home screen |
 | Nov 21 | Favorites and Avoid editing in Settings, with counts, swipe to delete, and messages for repeats, moves, and invalid words |
 | Nov 22 | The Foursquare rating is hidden on cards (license §2.3); ranking still uses it |
+| Nov 22 | Visited Places list in Settings: newest first with the visit date and thumbs. Tap to open on the map, swipe right to rate, swipe left to delete |
 
 ### Known limitations
 
@@ -84,7 +85,7 @@ Both change the live project, so tell the team first.
 - **Some ask wording isn't read.** "In the next 20 minutes" is ignored, minutes written as words ("ten minutes") aren't read, and asks are English only.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
-- **Visits can't be edited in the app yet.** Ranking uses them, but the Been here? control and Visited list aren't built.
+- **Places can't be marked visited yet.** The Visited list can rate and delete visits, but the Been here? control on Place Detail isn't built, so nothing adds one.
 
 **Trips**
 
@@ -102,7 +103,7 @@ Both change the live project, so tell the team first.
 ### Next up
 
 - Start Trip hands the route to Apple Maps for turn-by-turn
-- A "Been here? 👍 👎" control on Place Detail and the Visited list in `Features/Visited/`, using `FeedbackStore`
+- A "Been here? 👍 👎" control on Place Detail, using `FeedbackStore` (`toggleLiked` for the thumbs, so re-tapping clears it like the Visited list)
 - Try Ask search on a real Apple Intelligence phone: how long the model takes, and whether its answers read well
 - Drive time on the place screen's Directions button
 - Trip summary before you leave
@@ -176,6 +177,7 @@ Each has a `#Preview`. Check here before building a row, badge, or card, and tel
 | **Destination Search** | Search-as-you-type for a destination or, with Current Location first, the start. |
 | **Saved Places** | A section in Search Home, pinned first. Tap to open, swipe to remove. |
 | **Settings** | Visited Places, Favorites, Avoid, default max detour, and avoid tolls. |
+| **Visited Places** | Pushed from Settings. Visits newest first with the date and thumbs. Tap to close Settings and show the place; swipe right for 👍 or 👎 (again to clear), left to delete. |
 | **Onboarding** | One welcome screen on first launch; its Continue opens the iOS location prompt. |
 
 ```
@@ -304,6 +306,7 @@ Users can read and change only their own rows in every table except `places`.
 | Destination Search | MapKit | Spinner on the tapped row | Retry row |
 | Trip Planner route | MapKit | "Calculating route…" | Message + Try Again (also on the map) |
 | Saved Places | Supabase + copy on the phone | The phone's copy right away | Offline copy with a Retry row |
+| Visited Places | Supabase + copy on the phone | The phone's copy right away; skeleton rows if it's empty | Offline copy with a Retry row; pull to refresh |
 | Save / Remove | Supabase + copy on the phone | Changes on screen right away | Offline: synced later. Refused: undone, with a message |
 | Settings | Supabase + copy on the phone | "Loading settings…" on first load only | Offline copy, or a full-screen Try Again |
 | Place Detail | Passed in from search | Nothing to load | Nothing to fail |

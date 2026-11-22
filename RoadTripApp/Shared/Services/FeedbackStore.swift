@@ -66,6 +66,12 @@ final class FeedbackStore {
         list.record(.visit(PlaceFeedback(place: place, liked: liked, visitedAt: existing?.visitedAt ?? .now)))
     }
 
+    // A thumbs button: tapping the thumb that's already set clears it. The Visited list's swipe
+    // and Place Detail's Been here? control both use this, so they behave the same.
+    func toggleLiked(_ liked: Bool, for place: Place) {
+        setLiked(feedback(for: place.id)?.liked == liked ? nil : liked, for: place)
+    }
+
     func remove(_ id: Place.ID) {
         guard feedback(for: id) != nil else { return }
         list.record(.remove(id))
