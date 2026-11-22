@@ -74,9 +74,10 @@ final class MapHomeViewModel {
         }
     }
 
-    // Saved places get their own pins, except ones the search is already showing.
+    // Saved places get their own pins, except ones the search or the trip already shows.
     var savedPlacesOnMap: [SavedPlace] {
-        savedPlaces.places.filter { saved in !search.results.contains { $0.id == saved.id } }
+        let shown = Set(search.results.map(\.id)).union(tripSession.items.compactMap(\.place?.id))
+        return savedPlaces.places.filter { !shown.contains($0.id) }
     }
 
     // The search result when there is one, so the detail shows its detour; otherwise just the place.
@@ -203,9 +204,13 @@ final class MapHomeViewModel {
 
     // Add to Trip on a place. A result from an along-route search knows where it sits on the route,
     // so it goes into that leg; anything else goes just before the final destination.
+    // A place already in the trip (opened from its pin) just shows the planner instead of being added twice.
+    // The planner's Add Destination doesn't come through here, so a round trip home still works.
     func addToTrip(_ recommendation: Recommendation) {
-        tripSession.insertStop(recommendation.place,
-                               distanceAlongRoute: recommendation.routeFit?.distanceAlongRoute)
+        if !tripSession.items.contains(where: { $0.place?.id == recommendation.id }) {
+            tripSession.insertStop(recommendation.place,
+                                   distanceAlongRoute: recommendation.routeFit?.distanceAlongRoute)
+        }
         showPlanner()
     }
 
@@ -270,9 +275,10 @@ final class MapHomeViewModel {
         search.clear()
     }
 
-    // A search result's place, or a saved place: whatever a tapped pin can be.
+    // Whatever a tapped pin can be: a search result, a place in the trip, or a saved place.
     private func place(for id: Place.ID) -> Place? {
         search.results.first { $0.id == id }?.place
+            ?? tripSession.items.lazy.compactMap(\.place).first { $0.id == id }
             ?? savedPlaces.places.first { $0.id == id }?.place
     }
 

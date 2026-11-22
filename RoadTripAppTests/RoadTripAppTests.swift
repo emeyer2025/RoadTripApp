@@ -772,11 +772,13 @@ private final class FakeSettingsBackend: SettingsBackend {
 
 @MainActor
 struct MapHomeTripTests {
-    private func mapHome(_ session: TripSession) -> MapHomeViewModel {
+    private func mapHome(_ session: TripSession,
+                         savedPlaces: SavedPlacesStore? = nil) -> MapHomeViewModel {
         let suite = "test-\(UUID().uuidString)"
         return MapHomeViewModel(tripSession: session, locationManager: LocationManager(),
                                 settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
-                                savedPlaces: SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder()),
+                                savedPlaces: savedPlaces ?? SavedPlacesStore(repository: FakeSavedPlacesBackend(),
+                                                                             directory: emptyFolder()),
                                 feedback: FeedbackStore(repository: NoFeedbackBackend(), directory: emptyFolder()))
     }
 
@@ -810,6 +812,19 @@ struct MapHomeTripTests {
         #expect(model.path == [.tripPlanner])
     }
 
+    // Opening a trip place from its pin offers Add to Trip; tapping it shouldn't add the place twice.
+    @Test func addToTripSkipsAPlaceAlreadyInTheTrip() {
+        let session = session()
+        session.add(raleigh)
+        session.add(wilmington)
+        let model = mapHome(session)
+        model.path = [.tripPlanner, .place(raleigh)]
+
+        model.addToTrip(Recommendation(place: raleigh))
+        #expect(session.items.map(\.name) == ["Current Location", "Raleigh", "Wilmington"])
+        #expect(model.path == [.tripPlanner])
+    }
+
     @Test func planButtonRaisesThePeekingSheet() {
         let model = mapHome(session())
         model.openPlanner()
@@ -825,6 +840,32 @@ struct MapHomeTripTests {
         model.show(place("Sheetz"))
         #expect(!model.isShowingSettings)
         #expect(model.path == [.place(place("Sheetz"))])
+    }
+
+    // A trip's pins open their place on top of the planner, so Back returns to it.
+    @Test func tappingATripPinOpensItOverThePlanner() {
+        let session = session()
+        session.setStart(.place(home))
+        session.add(raleigh)
+        let model = mapHome(session)
+        model.openPlanner()
+
+        model.mapSelection = raleigh.id
+        #expect(model.path == [.tripPlanner, .place(raleigh)])
+        model.mapSelection = home.id   // the start pin too
+        #expect(model.path == [.tripPlanner, .place(home)])
+    }
+
+    // One pin per place: a saved place that's in the trip shows only the trip's pin.
+    @Test func savedPlacesInTheTripGetNoSecondPin() {
+        let store = SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder())
+        store.save(raleigh)
+        store.save(sheetz)
+        let session = session()
+        session.add(raleigh)
+        let model = mapHome(session, savedPlaces: store)
+
+        #expect(model.savedPlacesOnMap.map(\.id) == [sheetz.id])
     }
 }
 

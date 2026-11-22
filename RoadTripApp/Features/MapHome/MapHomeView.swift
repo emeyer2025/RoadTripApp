@@ -34,8 +34,10 @@ struct MapHomeView: View {
                         Annotation(place.name, coordinate: place.coordinate) {
                             StartMarker()
                         }
+                        .tag(place.id)
                     } else {
                         Marker(item: place.mapItem)
+                            .tag(place.id)
                     }
                 }
             }
