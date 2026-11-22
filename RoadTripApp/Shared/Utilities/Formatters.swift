@@ -20,9 +20,4 @@ enum Formatters {
         Measurement(value: meters, unit: UnitLength.meters)
             .formatted(.measurement(width: .abbreviated, usage: .road))
     }
-
-    // 9.06 → "9.1". Foursquare ratings are 0–10.
-    static func rating(_ rating: Double, locale: Locale = .current) -> String {
-        rating.formatted(.number.precision(.fractionLength(1)).locale(locale))
-    }
 }

@@ -42,11 +42,12 @@ struct RecommendationCard: View {
         .padding()
     }
 
-    // Rating, Open/Closed, and must-haves in one row, stacked instead when they don't fit (large text).
+    // Open/Closed and must-haves in one row, stacked instead when they don't fit (large text).
+    // No rating: Foursquare's license (§2.3) allows it for ranking only, not on screen.
     @ViewBuilder
     private var tags: some View {
         let tagged = recommendation.mustHavesToTag(mustHaves)
-        if recommendation.facts?.rating != nil || recommendation.isOpenNow != nil || !tagged.isEmpty {
+        if recommendation.isOpenNow != nil || !tagged.isEmpty {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) { tagList(tagged) }
                 VStack(alignment: .leading, spacing: 4) { tagList(tagged) }
@@ -56,9 +57,6 @@ struct RecommendationCard: View {
 
     @ViewBuilder
     private func tagList(_ tagged: [MustHave]) -> some View {
-        if let rating = recommendation.facts?.rating {
-            RatingLabel(rating: rating)
-        }
         if let open = recommendation.isOpenNow {
             StatusPill.openNow(open)
         }
@@ -76,24 +74,6 @@ extension Recommendation {
     }
 }
 
-// "★ 9.1/10". Foursquare rates out of 10; the "/10" keeps a 4.5 from passing for a good 5-star score.
-private struct RatingLabel: View {
-    let rating: Double
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "star.fill").foregroundStyle(.orange)
-            HStack(spacing: 0) {
-                Text(Formatters.rating(rating)).bold()
-                Text("/10").foregroundStyle(.secondary)
-            }
-        }
-        .font(.caption)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Rated \(Formatters.rating(rating)) out of 10")
-    }
-}
-
 #Preview("Full facts") {
     RecommendationCard(recommendation: Recommendation.samples[3], mustHaves: [.driveThru])
 }
@@ -105,10 +85,6 @@ private struct RatingLabel: View {
         RecommendationCard(recommendation: recommendation)                                  // looks like today
         RecommendationCard(recommendation: recommendation, mustHaves: [.driveThru, .openNow])
     }
-}
-
-#Preview("Missing rating") {
-    RecommendationCard(recommendation: Recommendation.samples[0])   // Shell: open, no rating
 }
 
 #Preview("Drive-thru not confirmed") {
