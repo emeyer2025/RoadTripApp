@@ -67,6 +67,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | The Foursquare rating is hidden on cards (license §2.3); ranking still uses it |
 | Nov 22 | Visited Places list in Settings: newest first with the visit date and thumbs. Tap to open on the map, swipe right to rate, swipe left to delete |
 | Nov 22 | Asks read minutes written as words ("ten minutes", "twenty-five min") and typographic hyphens |
+| Nov 22 | Offline changes to saved places, visits, and settings sync as soon as signal returns, or when you reopen the app (`ConnectionMonitor`) |
 
 ### Known limitations
 
@@ -97,7 +98,6 @@ Both change the live project, so tell the team first.
 **Accounts and sync**
 
 - **Anonymous login only.** A new phone, or reinstalling, starts a new, empty account. That's also the only way to see onboarding again.
-- **Offline changes sync at set moments** (launch, returning to Search Home, Retry, or your next change), not the instant signal returns.
 - **Settings save as one row, so the last save wins.** Fine on one phone; once an account can use two devices, Favorites and Avoid should move to their own table.
 - **Places saved before Nov 16 may say Fast Food.** Places are shared and the first copy wins, so we can't tell which are sit-down restaurants.
 
@@ -391,7 +391,7 @@ The card's line is the AI judge's reason when it says a place fits and the reaso
 
 1. **Launch:** the phone's copy shows right away; Supabase's list replaces it when it arrives.
 2. **Change:** shows immediately, is written to the file's list of waiting changes, then sent, one at a time in order. It leaves the list only once Supabase accepts it.
-3. **No signal:** the change waits and the app says so. It's retried at the next launch, on returning to Search Home, on Retry, or with your next change.
+3. **No signal:** the change waits and the app says so. It's retried as soon as signal returns (`ConnectionMonitor`), when the app reopens, at the next launch, on returning to Search Home, on Retry, or with your next change. "Signal" means the phone has a network route, not that Supabase answers, so a retry can still fail and keep waiting.
 4. **Refresh:** Supabase's list replaces the phone's copy, with still-waiting changes applied on top.
 
 What you see never waits; what's true is whatever Supabase says. A fully offline-first design would need merge logic, which we don't need while each account is one phone (last write wins).
@@ -406,7 +406,7 @@ What you see never waits; what's true is whatever Supabase says. A fully offline
 
 ## Testing
 
-**App: `RoadTripAppTests`** (Swift Testing, **Cmd+U**). Covers search loading (slow warning, timeout, late and outdated results, partial results), friendly errors, trip stops and resume, settings and the Favorites/Avoid rules, offline sync for saved places, visits, and settings (with a fake server and a temporary folder per test), ranking rules, matching, and tie order, the 20 sample asks through the keyword rules, the judge's checks, and card tags. `AskModelTests` runs the same asks through the real model, only where Apple Intelligence is available (the iOS 27.2 simulator with Apple Intelligence on in the Mac's settings); elsewhere it's skipped. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 failed as expected.
+**App: `RoadTripAppTests`** (Swift Testing, **Cmd+U**). Covers search loading (slow warning, timeout, late and outdated results, partial results), friendly errors, trip stops and resume, settings and the Favorites/Avoid rules, offline sync and retrying for saved places, visits, and settings (with a fake server and a temporary folder per test), ranking rules, matching, and tie order, the 20 sample asks through the keyword rules, the judge's checks, and card tags. `AskModelTests` runs the same asks through the real model, only where Apple Intelligence is available (the iOS 27.2 simulator with Apple Intelligence on in the Mac's settings); elsewhere it's skipped. To confirm the tests can fail, we removed the check that ignores outdated results, and 3 failed as expected.
 
 **Database: `supabase/tests/database_tests.sql`** — run with `supabase db query --remote --file supabase/tests/database_tests.sql` or in the SQL Editor. It creates two throwaway users, acts as each, and cleans up after itself. **19/19 passed on the live project (Nov 16).** It checks that:
 

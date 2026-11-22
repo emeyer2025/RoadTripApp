@@ -17,6 +17,9 @@ struct RoadTripAppApp: App {
     @State private var savedPlaces: SavedPlacesStore
     @State private var feedback: FeedbackStore
     @State private var mapHome: MapHomeViewModel
+    @State private var connection = ConnectionMonitor()
+
+    @Environment(\.scenePhase) private var scenePhase
 
     // Set when onboarding's Continue is done, so later launches open straight to the map.
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
@@ -66,6 +69,22 @@ struct RoadTripAppApp: App {
             .onChange(of: settings.settings.avoidTolls, initial: true) { _, avoidTolls in
                 tripSession.avoidTolls = avoidTolls
             }
+            // Changes made in a dead zone sync as soon as signal returns, or when the app reopens,
+            // since iOS pauses the app in the background and it can miss the moment signal came back.
+            .onChange(of: connection.isOnline) { _, isOnline in
+                if isOnline { syncWaitingChanges() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { syncWaitingChanges() }
+            }
         }
+    }
+
+    // Each store on its own, so a slow one doesn't hold up the others. Each does nothing
+    // unless it has an unsent change or its last load failed.
+    private func syncWaitingChanges() {
+        Task { await settings.retryIfNeeded() }
+        Task { await savedPlaces.retryIfNeeded() }
+        Task { await feedback.retryIfNeeded() }
     }
 }

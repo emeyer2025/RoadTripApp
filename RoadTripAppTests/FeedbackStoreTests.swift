@@ -135,6 +135,30 @@ struct FeedbackStoreTests {
         #expect(server.rows.first?.liked == true)
     }
 
+    // Covers SyncedList.retryIfNeeded, which SavedPlacesStore shares.
+    @Test func retryDoesNothingWhenEverythingSynced() async {
+        let server = FakeFeedbackBackend()
+        let store = FeedbackStore(repository: server, directory: emptyFolder())
+        await store.load()
+        server.offline = true            // any call now would fail and set an error
+        await store.retryIfNeeded()
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func retrySendsVisitsMadeOffline() async {
+        let server = FakeFeedbackBackend()
+        server.offline = true
+        let store = FeedbackStore(repository: server, directory: emptyFolder())
+        store.setLiked(true, for: place("Sheetz"))
+        await store.load()
+        #expect(server.received.isEmpty)
+
+        server.offline = false           // signal is back
+        await store.retryIfNeeded()
+        #expect(server.received == ["visit Sheetz up"])
+        #expect(store.errorMessage == nil)
+    }
+
     @Test func tappingTheSameThumbClearsIt() {
         let store = FeedbackStore(repository: FakeFeedbackBackend(), directory: emptyFolder())
         store.toggleLiked(true, for: place("Sheetz"))
