@@ -36,7 +36,12 @@ final class MapHomeViewModel {
     var path: [Route] = [] {
         didSet {
             // Back at the sheet's first screen: clear the search and its pins, like Apple Maps.
-            if path.isEmpty { clearSearch() }
+            guard path.isEmpty else { return }
+            let wasSearching = oldValue.contains(.results)
+            clearSearch()
+            // The results moved the map off the route, so Back brings the trip into view again.
+            // Not after a pin's details: then the map is where you moved it yourself.
+            if wasSearching, tripSession.isRouteCurrent { frameRoute(tripSession.legs) }
         }
     }
 
@@ -260,7 +265,26 @@ final class MapHomeViewModel {
     // End on the Your Trip card: no trip, no route line, and the map back on you. Like Apple Maps' End Route.
     func endTrip() {
         tripSession.clear()
-        cameraPosition = .userLocation(fallback: .automatic)
+        cameraPosition = homeCamera
+    }
+
+    // Where the map rests with no trip: on you. With location access off there's no "you",
+    // so it shows the area around your saved places; `.automatic` zoomed to street level on a lone pin.
+    var homeCamera: MapCameraPosition {
+        guard locationManager.isDenied else { return .userLocation(fallback: .automatic) }
+        let rect = mapRect(around: savedPlaces.places.map(\.place))
+        guard !rect.isNull else { return .automatic }
+        return framed(widened(rect, toMeters: Self.minHomeWidth)) ?? .automatic
+    }
+
+    // About 30 miles across, so one saved place shows its town and the roads around it.
+    static let minHomeWidth: CLLocationDistance = 50_000
+
+    // At launch once saved places load, and when location access is turned off. Only on the home
+    // screen with no route: a route frames itself, and a search shouldn't lose its view.
+    func showHomeIfLocationDenied() {
+        guard locationManager.isDenied, path.isEmpty, !tripSession.isRouteCurrent else { return }
+        cameraPosition = homeCamera
     }
 
     func frameRoute(_ legs: [MKRoute]) {
@@ -327,14 +351,28 @@ final class MapHomeViewModel {
     }
 
     private func frame(_ places: [Place]) {
-        frame(places
+        frame(mapRect(around: places))
+    }
+
+    private func mapRect(around places: [Place]) -> MKMapRect {
+        places
             .map { MKMapRect(origin: MKMapPoint($0.coordinate), size: MKMapSize(width: 1, height: 1)) }
-            .reduce(MKMapRect.null) { $0.union($1) })
+            .reduce(MKMapRect.null) { $0.union($1) }
+    }
+
+    // Grows a rect around its center until it's at least `meters` wide and tall.
+    private func widened(_ rect: MKMapRect, toMeters meters: CLLocationDistance) -> MKMapRect {
+        let minSize = MKMapPointsPerMeterAtLatitude(MKMapPoint(x: rect.midX, y: rect.midY).coordinate.latitude) * meters
+        return rect.insetBy(dx: -max(0, (minSize - rect.width) / 2), dy: -max(0, (minSize - rect.height) / 2))
     }
 
     // Fits the rect, with a margin, into the part of the map the sheet doesn't cover.
     private func frame(_ rect: MKMapRect) {
-        guard !rect.isNull else { return }
-        cameraPosition = .rect(rect.insetBy(dx: -(rect.width * 0.1 + 1_000), dy: -(rect.height * 0.1 + 1_000)))
+        if let position = framed(rect) { cameraPosition = position }
+    }
+
+    private func framed(_ rect: MKMapRect) -> MapCameraPosition? {
+        guard !rect.isNull else { return nil }
+        return .rect(rect.insetBy(dx: -(rect.width * 0.1 + 1_000), dy: -(rect.height * 0.1 + 1_000)))
     }
 }

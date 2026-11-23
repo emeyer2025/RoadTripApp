@@ -129,6 +129,18 @@ private let sheetz = place("Sheetz", latitude: 35.0, longitude: -78.3)
 private let wilmington = place("Wilmington", latitude: 34.2, longitude: -77.9)
 
 // Stands in for MKDirections: counts the legs asked for, and can fail on purpose.
+// A route with a real line from start to end, so framing has something to fit. MKRoute() has no line.
+private final class LinedRoute: MKRoute {
+    private let line: MKPolyline
+
+    init(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) {
+        line = MKPolyline(coordinates: [from, to], count: 2)
+        super.init()
+    }
+
+    override var polyline: MKPolyline { line }
+}
+
 private final class FakeRouter {
     private(set) var legsRouted = 0
     var fails = false
@@ -782,9 +794,10 @@ private final class FakeSettingsBackend: SettingsBackend {
 @MainActor
 struct MapHomeTripTests {
     private func mapHome(_ session: TripSession,
-                         savedPlaces: SavedPlacesStore? = nil) -> MapHomeViewModel {
+                         savedPlaces: SavedPlacesStore? = nil,
+                         locationManager: LocationManager? = nil) -> MapHomeViewModel {
         let suite = "test-\(UUID().uuidString)"
-        return MapHomeViewModel(tripSession: session, locationManager: LocationManager(),
+        return MapHomeViewModel(tripSession: session, locationManager: locationManager ?? LocationManager(),
                                 settings: SettingsStore(defaults: UserDefaults(suiteName: suite)!),
                                 savedPlaces: savedPlaces ?? SavedPlacesStore(repository: FakeSavedPlacesBackend(),
                                                                              directory: emptyFolder()),
@@ -905,6 +918,50 @@ struct MapHomeTripTests {
         #expect(!session.hasTrip)
         #expect(model.tripSummary == nil)
         #expect(model.cameraPosition.followsUserLocation)
+    }
+
+    // Results move the map off the route; Back brings it into view. A pin's details don't move the map.
+    @Test func backFromResultsFramesTheRouteAgain() async {
+        let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(), routeDelay: .zero,
+                                  routeLeg: { from, to, _ in LinedRoute(from: from, to: to) })
+        session.setStart(.place(home))
+        session.add(wilmington)
+        await session.routeUpdateFinished()
+        let model = mapHome(session)
+
+        model.path = [.place(raleigh)]
+        model.path = []
+        #expect(model.cameraPosition.followsUserLocation)   // left where it was
+
+        model.path = [.results]
+        model.path = []
+        let framed = model.cameraPosition.rect
+        #expect(framed?.contains(MKMapPoint(home.coordinate)) == true)
+        #expect(framed?.contains(MKMapPoint(wilmington.coordinate)) == true)
+    }
+
+    // With location access off there's no "you": the map shows the area around your saved places,
+    // wide enough that one place isn't street level. With access on, it follows you as before.
+    @Test func homeCameraUsesSavedPlacesWhenLocationIsDenied() {
+        let locationManager = LocationManager()
+        let savedPlaces = SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder())
+        let model = mapHome(session(), savedPlaces: savedPlaces, locationManager: locationManager)
+
+        locationManager.authorizationStatus = .authorizedWhenInUse
+        #expect(model.homeCamera.followsUserLocation)
+
+        locationManager.authorizationStatus = .denied
+        #expect(model.homeCamera.rect == nil)       // nothing saved: MapKit's own default
+
+        savedPlaces.save(raleigh)
+        let rect = model.homeCamera.rect
+        #expect(rect?.contains(MKMapPoint(raleigh.coordinate)) == true)
+        let width = (rect?.width ?? 0) / MKMapPointsPerMeterAtLatitude(raleigh.coordinate.latitude)
+        #expect(width >= MapHomeViewModel.minHomeWidth)
+
+        model.showHomeIfLocationDenied()
+        let numbers = { (rect: MKMapRect?) in rect.map { [$0.minX, $0.minY, $0.width, $0.height] } }
+        #expect(numbers(model.cameraPosition.rect) == numbers(rect))
     }
 
     // One pin per place: a saved place that's in the trip shows only the trip's pin.
