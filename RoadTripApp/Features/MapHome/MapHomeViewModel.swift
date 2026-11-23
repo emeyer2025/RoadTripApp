@@ -240,6 +240,12 @@ final class MapHomeViewModel {
         return url
     }
 
+    // Go on the Your Trip card. Shown only for a trip from where you are, since a chosen start
+    // can't be driven from here (the planner says why); the view disables it until `canStartTrip`.
+    var offersGo: Bool {
+        tripSession.hasTrip && tripSession.startsAtCurrentLocation
+    }
+
     // A place tapped in the planner opens over it, so Back returns to the planner.
     func showTripPlace(_ place: Place) {
         path.append(.place(place))

@@ -14,6 +14,7 @@ struct SearchHomeView: View {
     @Environment(SavedPlacesStore.self) private var savedPlaces
     @Environment(FeedbackStore.self) private var feedback
     @Environment(TripSession.self) private var tripSession
+    @Environment(\.openURL) private var openURL
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
@@ -124,7 +125,7 @@ struct SearchHomeView: View {
     private var currentTrip: some View {
         if tripSession.hasTrip, let destination = tripSession.items.last {
             Section {
-                HStack {
+                HStack(spacing: 12) {
                     Button(action: model.openPlanner) {
                         PlaceRow(title: "Your Trip to \(destination.name)",
                                  subtitle: model.tripSummary, systemImage: "car.fill")
@@ -132,8 +133,21 @@ struct SearchHomeView: View {
                     Spacer()
                     Button("End", role: .destructive, action: model.endTrip)
                         .accessibilityLabel("End Trip")
+                    // Last, where the thumb lands. Green like Apple Maps' Go, and apart from the red End.
+                    if model.offersGo {
+                        Button("Go") {
+                            if let url = model.startTrip() {
+                                openURL(url)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                        .tint(.green)
+                        .disabled(!tripSession.canStartTrip)
+                        .accessibilityLabel("Start Trip")
+                    }
                 }
-                .buttonStyle(.borderless)   // two buttons in one row, each tapped on its own
+                .buttonStyle(.borderless)   // several buttons in one row, each tapped on its own
             }
         }
     }

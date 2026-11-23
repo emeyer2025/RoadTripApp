@@ -895,6 +895,26 @@ struct MapHomeTripTests {
         #expect(model.tripSummary == timeAndDistance + " · 2 stops")
     }
 
+    @Test func goIsOfferedOnlyForATripFromCurrentLocation() async {
+        let locationManager = LocationManager()
+        locationManager.currentLocation = raleigh.coordinate
+        let session = TripSession(locationManager: locationManager, directory: emptyFolder(), routeDelay: .zero,
+                                  routeLeg: { _, _, _ in MKRoute() })
+        let model = mapHome(session)
+        #expect(!model.offersGo)                // no trip
+
+        session.add(wilmington)
+        #expect(model.offersGo)                 // shown while routing, but disabled
+        #expect(!session.canStartTrip)
+        await session.routeUpdateFinished()
+        #expect(model.offersGo)
+        #expect(session.canStartTrip)           // and now tappable
+
+        session.setStart(.place(home))
+        await session.routeUpdateFinished()
+        #expect(!model.offersGo)                // a chosen start can't be driven from here
+    }
+
     @Test func endTripClearsTheTrip() {
         let session = session()
         session.setStart(.place(home))
