@@ -8,10 +8,10 @@ import Foundation
 
 // One line of a place's score, so the "why" is built from real numbers.
 struct ScorePart: Equatable {
-    enum Kind { case rating, detour, taste, history, fit, timing, unconfirmed }
+    enum Kind { case rating, detour, asked, taste, history, fit, timing, unconfirmed }
     let kind: Kind
     let points: Double     // negative for `unconfirmed`
-    let detail: String     // "9.0/10", "6 min", "BBQ", "you liked it"
+    let detail: String     // "9.0/10", "6 min", "bbq", "BBQ", "you liked it"
 }
 
 // A place that passed the rules, with its score.
@@ -24,7 +24,7 @@ struct RankedPlace: Identifiable {
 
     // "Matches BBQ · you liked another location": the two taste and history parts that earned the most,
     // for the reason line when the AI judge has none. Rating and detour are left out because the
-    // card already shows both. Nil when neither scored, so the card shows the address instead.
+    // card already shows both, and `asked` because the summary already says what you asked for. Nil when neither scored, so the card shows the address instead.
     var fallbackReason: String? {
         let reasons = parts.enumerated()
             .filter { [.taste, .history].contains($0.element.kind) && $0.element.points > 0 }
@@ -58,6 +58,7 @@ struct RankingService {
         static let rating = 30.0            // a 10/10 place
         static let missingRating = 15.0     // neutral: half of `rating`
         static let detour = 25.0            // a 0-minute detour; the max detour gets 0
+        static let asked = 20.0             // the food you asked for is in the name or Foursquare categories
         static let favorite = 10.0
         static let preference = 10.0
         static let likedPlace = 15.0
@@ -120,6 +121,12 @@ struct RankingService {
             let minutes = min(max(detour, 0), maxDetour)
             let points = maxDetour > 0 ? Points.detour * Double(maxDetour - minutes) / Double(maxDetour) : Points.detour
             parts.append(ScorePart(kind: .detour, points: points, detail: "\(detour) min"))
+        }
+
+        // "bbq" in "Hursey's Bar-B-Q"'s "BBQ Joint". Skipped when the search is only the category's
+        // ("restaurant", "coffee"): every result matches that, so chips are unaffected.
+        if intent.query != intent.category?.searchQuery, Self.matches(intent.query, in: texts) {
+            parts.append(ScorePart(kind: .asked, points: Points.asked, detail: intent.query))
         }
 
         if let favorite = settings.favorites.first(where: { Self.matches($0, in: texts) }) {

@@ -100,6 +100,31 @@ private struct FakeFactsBackend: PlaceFactsBackend {
     }
 }
 
+// Fails its first `failing` calls, then answers. `hangs` never answers until cancelled.
+private actor FlakyFactsBackend: PlaceFactsBackend {
+    let places: [FoursquarePlace]
+    var failing = 0
+    var hangs = false
+    private(set) var calls = 0
+
+    init(places: [FoursquarePlace], failing: Int = 0, hangs: Bool = false) {
+        self.places = places
+        self.failing = failing
+        self.hangs = hangs
+    }
+
+    func places(matching query: String, near center: CLLocationCoordinate2D,
+                radius: CLLocationDistance) async throws -> [FoursquarePlace] {
+        calls += 1
+        if hangs { try await Task.sleep(for: .seconds(3_600)) }
+        if failing > 0 {
+            failing -= 1
+            throw URLError(.badServerResponse)
+        }
+        return places
+    }
+}
+
 private let coffee = SearchIntent(query: "coffee", category: .coffee,
                                   scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: false), preferences: [])
 private let here = CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)
@@ -117,6 +142,36 @@ struct FactsAddingSourceTests {
                                        facts: FakeFactsBackend(places: [], fails: true))
         let found = try await source.places(matching: coffee, near: here, radius: 8_000)
         #expect(found.count == 1)
+        #expect(found.first?.facts == nil)
+    }
+
+    @Test func oneFailedFoursquareCallIsTriedAgain() async throws {
+        let backend = FlakyFactsBackend(places: [foursquare("Joe's Coffee", rating: 9.2)], failing: 1)
+        let source = FactsAddingSource(base: FixedSource(found: [mapKit("Joe's Coffee")]), facts: backend)
+        let found = try await source.places(matching: coffee, near: here, radius: 8_000)
+        #expect(found.first?.facts?.rating == 9.2)
+        #expect(await backend.calls == 2)
+    }
+
+    @Test func twoFailedCallsGiveNoFacts() async throws {
+        let backend = FlakyFactsBackend(places: [foursquare("Joe's Coffee")], failing: 2)
+        let source = FactsAddingSource(base: FixedSource(found: [mapKit("Joe's Coffee")]), facts: backend)
+        let found = try await source.places(matching: coffee, near: here, radius: 8_000)
+        #expect(found.first?.facts == nil)
+        #expect(await backend.calls == 2)   // one retry, not more
+    }
+
+    // A Foursquare call that never answers can't hold up MapKit's places.
+    @Test func aStalledFoursquareCallIsLeftBehind() async throws {
+        let source = FactsAddingSource(base: FixedSource(found: [mapKit("Joe's Coffee")]),
+                                       facts: FlakyFactsBackend(places: [foursquare("Joe's Coffee")], hangs: true),
+                                       factsLimit: .milliseconds(200))
+        let start = ContinuousClock.now
+        let found = try await source.places(matching: coffee, in: MKCoordinateRegion(center: here, latitudinalMeters: 8_000,
+                                                                                    longitudinalMeters: 8_000))
+        // Far under the hour it would wait; loose, since a busy parallel test run delays timers.
+        #expect(ContinuousClock.now - start < .seconds(30))
+        #expect(found.map(\.place.name) == ["Joe's Coffee"])
         #expect(found.first?.facts == nil)
     }
 

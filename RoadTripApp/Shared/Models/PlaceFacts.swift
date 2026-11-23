@@ -7,7 +7,7 @@ import Foundation
 
 // What the reviews service knows about a place. Any field can be missing:
 // nil means "not confirmed", never "no".
-struct PlaceFacts: Equatable {
+struct PlaceFacts: Equatable, Sendable {
     let foursquareID: String
     var rating: Double? = nil      // 0–10
     var isOpenNow: Bool? = nil

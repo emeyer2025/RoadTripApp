@@ -42,23 +42,25 @@ struct SearchHomeView: View {
 
                 SavedPlacesSection()
             } else {
-                // Return still runs a plain search; asking is this row.
+                // From 2 words. Return asks too once it's a sentence (3+ words); shorter is a plain search.
                 if let ask = model.askableQuery {
                     Button { model.ask(ask) } label: {
                         AskRow(title: "Ask “\(ask)”", subtitle: "Uses your preferences")
                     }
                 }
-                if model.search.suggestionsDidFail {
-                    Label("Suggestions aren't available right now. Press Search to try anyway.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(model.search.suggestions, id: \.self) { suggestion in
-                    Button {
-                        model.select(suggestion)
-                    } label: {
-                        PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
+                if model.showsSuggestions {
+                    if model.search.suggestionsDidFail {
+                        Label("Suggestions aren't available right now. Press Search to try anyway.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(model.search.suggestions, id: \.self) { suggestion in
+                        Button {
+                            model.select(suggestion)
+                        } label: {
+                            PlaceRow(title: suggestion.title, subtitle: suggestion.subtitle)
+                        }
                     }
                 }
             }

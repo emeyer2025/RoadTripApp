@@ -21,13 +21,15 @@ private func candidate(_ name: String, detour: Int? = 5, milesAhead: Double = 10
                                      hasDriveThru: hasDriveThru, categories: categories) : nil)
 }
 
-private func alongRoute(maxDetour: Int = 10, mustHaves: [MustHave] = [], preferences: [String] = []) -> SearchIntent {
-    SearchIntent(query: "food", category: nil, scope: .alongRoute(maxDetourMinutes: maxDetour, avoidTolls: false),
+// Chip-like by default: the search is the category's own, so no place earns `asked` points.
+private func alongRoute(maxDetour: Int = 10, mustHaves: [MustHave] = [], preferences: [String] = [],
+                        query: String = "restaurant") -> SearchIntent {
+    SearchIntent(query: query, category: .restaurant, scope: .alongRoute(maxDetourMinutes: maxDetour, avoidTolls: false),
                  preferences: preferences, mustHaves: mustHaves)
 }
 
 private let nearHere = SearchIntent(
-    query: "food", category: nil,
+    query: "restaurant", category: .restaurant,
     scope: .near(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0),
                                     latitudinalMeters: 5000, longitudinalMeters: 5000)),
     preferences: [])
@@ -241,6 +243,31 @@ struct RankingServiceTests {
         let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
         #expect(ranked.map(\.recommendation.place.name) == ["Chick-fil-A – Eastgate", "Time-Out", "Shell – East Franklin"])
         #expect(ranked.map { ($0.score * 10).rounded() / 10 } == [57.3, 45.8, 32.5])
+    }
+
+    // MARK: What you asked for
+
+    // The Asheville trip: "bbq lunch on the way, under 10 minutes" ranked the only BBQ place third.
+    @Test func thePlaceThatServesWhatYouAskedForRanksFirst() {
+        let ranked = rank([candidate("Burlington Food Truck Rodeo", detour: 4, hasFacts: false),
+                           candidate("Logan's Roadhouse", detour: 9, rating: 7.9, categories: ["Steakhouse"]),
+                           candidate("Hursey's Bar-B-Q", detour: 9, rating: 7.6, categories: ["BBQ Joint"])],
+                          alongRoute(query: "bbq"))
+        #expect(ranked.first?.recommendation.place.name == "Hursey's Bar-B-Q")
+        #expect(isClose(ranked.first?.score, 22.8 + 2.5 + RankingService.Points.asked))   // 45.3
+        #expect(ranked.first?.parts.contains(ScorePart(kind: .asked, points: RankingService.Points.asked, detail: "bbq")) == true)
+        #expect(ranked.dropFirst().allSatisfy { points($0, .asked) == 0 })
+    }
+
+    @Test func aChipEarnsNoAskedPoints() {
+        let place = rank([candidate("Mama Dip's Restaurant", categories: ["Southern Food Restaurant"])]).first
+        #expect(points(place, .asked) == 0)
+    }
+
+    @Test func askedPointsAreNotAReason() {
+        let place = rank([candidate("Smoky Pig", categories: ["BBQ Joint"])], alongRoute(query: "bbq")).first
+        #expect(points(place, .asked) == RankingService.Points.asked)
+        #expect(place?.fallbackReason == nil)   // the summary already says "bbq"
     }
 
     // MARK: Fallback reason

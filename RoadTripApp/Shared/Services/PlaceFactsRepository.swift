@@ -9,7 +9,7 @@ import Supabase
 
 // One Foursquare place from the place-search Edge Function: where it is, so it can be matched to a
 // MapKit place, and its facts. Decodable only, like PlaceFacts: Foursquare's terms say we can't store it.
-struct FoursquarePlace: Decodable, Equatable {
+struct FoursquarePlace: Decodable, Equatable, Sendable {
     let name: String
     let latitude: Double
     let longitude: Double
@@ -21,8 +21,8 @@ struct FoursquarePlace: Decodable, Equatable {
 }
 
 // Everything FactsAddingSource needs from the server. PlaceFactsRepository is the real one;
-// tests use a fake so they run without a network.
-protocol PlaceFactsBackend {
+// tests use a fake so they run without a network. Sendable so a call can run under a time limit.
+protocol PlaceFactsBackend: Sendable {
     func places(matching query: String, near center: CLLocationCoordinate2D,
                 radius: CLLocationDistance) async throws -> [FoursquarePlace]
 }

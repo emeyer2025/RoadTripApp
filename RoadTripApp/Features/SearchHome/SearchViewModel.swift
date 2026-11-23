@@ -34,6 +34,8 @@ final class SearchViewModel {
     private(set) var summary: String?
     private(set) var phase: Phase = .idle
     private(set) var isSlow = false
+    // False while the step running is on the phone (the AI judge), so slowness isn't blamed on signal.
+    private(set) var waitsOnNetwork = true
 
     // How long before the screen admits it's slow, then gives up.
     var slowAfter: Duration = .seconds(5)
@@ -156,6 +158,7 @@ final class SearchViewModel {
             let found = try await fetch(pipeline) { [weak self] progress in
                 guard let self, self.loadID == id else { return }
                 self.phase = .loading(status: progress.status, found: progress.found)
+                self.waitsOnNetwork = progress.waitsOnNetwork
             }
             try Task.checkCancellation()
             guard loadID == id else { return [] }
@@ -192,6 +195,7 @@ final class SearchViewModel {
     private func finishLoading() -> Int {
         watchdog?.cancel()
         isSlow = false
+        waitsOnNetwork = true
         loadID += 1
         return loadID
     }

@@ -21,6 +21,8 @@ enum SearchError: LocalizedError {
 struct SearchProgress {
     let status: String
     let found: [Recommendation]
+    // False while the on-device AI judge reads: a slow step there isn't a weak signal.
+    var waitsOnNetwork = true
 }
 
 // Where search candidates come from. MapKit today; Foursquare for food and coffee asks (Task 5),
@@ -42,6 +44,8 @@ extension RouteService: DriveTimer {}
 // Reads each finalist against what the search asked for. Runs while drive times load, so the
 // on-device model adds no wait along a route. RankingService turns the fit into points.
 protocol VibeJudge {
+    // Whether judge(_:places:) will really read them, so the screen can say so first.
+    func willJudge(_ intent: SearchIntent, places: [Recommendation]) -> Bool
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment]
 }
 
@@ -53,6 +57,7 @@ struct Judgment: Equatable {
 
 // No judgments: for tests, or a search that shouldn't use the model.
 struct NoJudge: VibeJudge {
+    func willJudge(_ intent: SearchIntent, places: [Recommendation]) -> Bool { false }
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment] { [:] }
 }
 
@@ -95,6 +100,11 @@ struct SearchPipeline {
             guard let inputs else { return found }
             let best = ranking.rank(found, intent: intent, settings: inputs.settings, feedback: inputs.feedback)
                 .prefix(Self.maxCandidates).map(\.recommendation)
+            // The judge can take up to 10 seconds. Show what's found while it reads.
+            if judge.willJudge(intent, places: best) {
+                await onProgress(SearchProgress(status: "Checking which places fit your ask…", found: found,
+                                                waitsOnNetwork: false))
+            }
             let judgments = await judge.judge(intent, places: best)
             return found.map { judged($0, judgments) }
         case .alongRoute(let maxDetourMinutes, let avoidTolls):
