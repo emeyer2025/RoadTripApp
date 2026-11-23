@@ -57,7 +57,10 @@ struct MapHomeView: View {
             }
         }
         .mapControls {
-            MapUserLocationButton()
+            // With location access off it can't find you, and it spun forever.
+            if !locationManager.isDenied {
+                MapUserLocationButton()
+            }
             MapCompass()
         }
         // The map frames pins and routes inside its safe area, so this keeps them above the sheet.
@@ -68,6 +71,9 @@ struct MapHomeView: View {
         }
         .onChange(of: tripSession.legs, initial: true) { _, legs in
             model.frameRoute(legs)
+        }
+        .onChange(of: locationManager.isDenied) {
+            model.showHomeIfLocationDenied()
         }
         .safeAreaInset(edge: .top) {
             if let message = tripSession.routeErrorMessage {
@@ -91,6 +97,7 @@ struct MapHomeView: View {
         }
         .task {
             await savedPlaces.load()
+            model.showHomeIfLocationDenied()   // the saved places are what it frames
         }
         // Its own task, so visits and saved places load at the same time.
         .task {
