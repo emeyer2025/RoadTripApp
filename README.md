@@ -74,6 +74,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | Ask search tried in the app (iPhone Duo simulator, Apple Intelligence): the model takes about 1 s. Fixes from it: the keyword rules pick the map search, mood words must be in the ask, "near me" searches near you even on a trip, and No Results sits under the summary instead of over it |
 | Nov 23 | Foursquare is live: `place-search` deployed with the `FOURSQUARE_API_KEY` secret and $20 of credits. A test search near Chapel Hill found 50 places: 45 with a rating, 46 with open now, 45 with tips. The function now turns away callers who aren't signed in |
 | Nov 23 | Start Trip opens Apple Maps with the destination and every intermediate stop in order, using coordinates and the Avoid Tolls preference; RoadTrip returns to its map with the route framed |
+| Nov 23 | A green **Go** button on the Your Trip card starts the trip in Apple Maps without opening the planner. It shows only for a trip from Current Location and is disabled until the route is ready |
 | Nov 23 | Ask search fixes from the live-Foursquare hand test: Return on a typed sentence (3+ words) runs it as an ask instead of a plain search that found an airport in Tuvalu, and MapKit's suggestions hide while you type one ("Ask instead" is gone). The model loads when you tap the search field, so the first ask keeps its mood words. Foursquare gets 5 seconds and one retry before the places come back without facts. "Checking which places fit your ask…" shows while the AI judge reads, without the weak-signal line. The food you asked for ("bbq") earns 20 points |
 
 ### Known limitations
@@ -100,7 +101,7 @@ Both change the live project, so tell the team first.
 **Trips**
 
 - **Trips aren't saved to your account.** The current trip stays on this phone and is offered back with "Resume Trip".
-- **Start Trip only works from Current Location** after the route finishes calculating. It opens Apple Maps for turn-by-turn directions. Apple Maps may limit stops or multi-stop availability by region; the demo phone hand-test is still pending.
+- **Start Trip (and Go on the Your Trip card) only works from Current Location** after the route finishes calculating. With another start, Go is hidden and the planner says why. It opens Apple Maps for turn-by-turn directions. Apple Maps may limit stops or multi-stop availability by region; the demo phone hand-test is still pending.
 - **Moving doesn't reroute.** A trip routes again only when the trip changes.
 
 **Accounts and sync**

@@ -33,6 +33,8 @@ struct PlaceRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        // Rows sit in Buttons, which center wrapped lines; a list row reads from the left.
+        .multilineTextAlignment(.leading)
     }
 }
 
