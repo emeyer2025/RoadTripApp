@@ -40,7 +40,7 @@ Both change the live project, so tell the team first.
 
 ## Status and next steps
 
-*Last updated: November 22, 2026. Update this section whenever you finish something.*
+*Last updated: November 23, 2026. Update this section whenever you finish something.*
 
 ### Done
 
@@ -72,6 +72,7 @@ Both change the live project, so tell the team first.
 | Nov 22 | Chips with no trip search only the visible map, so the map stays zoomed near you instead of fitting places miles away |
 | Nov 22 | A "Your Trip to …" card on Search Home (time, distance, stops, End) whenever there's a trip; chips say when they search along the route. Planner rows open Place Detail, and an Edit button shows the reorder handles |
 | Nov 22 | Ask search tried in the app (iPhone Duo simulator, Apple Intelligence): the model takes about 1 s. Fixes from it: the keyword rules pick the map search, mood words must be in the ask, "near me" searches near you even on a trip, and No Results sits under the summary instead of over it |
+| Nov 23 | Start Trip opens Apple Maps with the destination and every intermediate stop in order, using coordinates and the Avoid Tolls preference; RoadTrip returns to its map with the route framed |
 
 ### Known limitations
 
@@ -97,7 +98,7 @@ Both change the live project, so tell the team first.
 **Trips**
 
 - **Trips aren't saved to your account.** The current trip stays on this phone and is offered back with "Resume Trip".
-- **Start Trip only works from Current Location,** and only shows the route on the map; there's no turn-by-turn yet.
+- **Start Trip only works from Current Location** after the route finishes calculating. It opens Apple Maps for turn-by-turn directions. Apple Maps may limit stops or multi-stop availability by region; the demo phone hand-test is still pending.
 - **Moving doesn't reroute.** A trip routes again only when the trip changes.
 
 **Accounts and sync**
@@ -108,7 +109,7 @@ Both change the live project, so tell the team first.
 
 ### Next up
 
-- Start Trip hands the route to Apple Maps for turn-by-turn
+- Verify the Apple Maps handoff on the demo phone with 0, 1, and 3 intermediate stops, including Avoid Tolls
 - A "Been here? 👍 👎" control on Place Detail, using `FeedbackStore` (`toggleLiked` for the thumbs, so re-tapping clears it like the Visited list)
 - Try Ask search on a real Apple Intelligence phone (the simulator took about 1 s to read an ask, and 3–9 s for the whole search)
 - Drive time on the place screen's Directions button
