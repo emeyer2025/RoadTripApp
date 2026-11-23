@@ -12,7 +12,11 @@ const API_VERSION = "2025-06-17";
 // Rating, hours, tips, and attributes are Premium fields: they cost more per call than the rest.
 const FIELDS = "fsq_place_id,name,latitude,longitude,categories,rating,hours,tips,attributes";
 const LIMIT = "50"; // Foursquare's most per search
-const TIMEOUT_MS = 8_000;
+// The app gives facts 5 s for two tries. A Foursquare that hangs must fail fast enough to leave the
+// retry time: 2.5 s here plus ~0.3 s of sign-in check leaves ~2 s. Normal searches took 0.5-1.1 s
+// end to end on Nov 23.
+const FOURSQUARE_TIMEOUT_MS = 2_500;
+const AUTH_TIMEOUT_MS = 3_000;
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Use POST." }, 405);
@@ -37,7 +41,7 @@ Deno.serve(async (req) => {
   try {
     response = await fetch(url, {
       headers: { Authorization: `Bearer ${key}`, "X-Places-Api-Version": API_VERSION, Accept: "application/json" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(FOURSQUARE_TIMEOUT_MS),
     });
   } catch (error) {
     // A timeout or lost connection. Logged like a bad answer below, so the dashboard shows both.
@@ -64,7 +68,7 @@ async function isSignedIn(req: Request): Promise<boolean> {
   try {
     const response = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, {
       headers: { Authorization: auth, apikey },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
     });
     return response.ok;
   } catch {

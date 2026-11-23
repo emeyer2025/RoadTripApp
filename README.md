@@ -306,7 +306,7 @@ Users can read and change only their own rows in every table except `places`.
 - **Nothing is stored.** Foursquare's terms let us keep only its IDs, so MapKit stays the place source and Foursquare only adds facts.
 - **Matching happens on the phone** (`FactsMatcher`): a MapKit place gets facts only from the one Foursquare place within 150 m whose name matches. No match, or two possible matches, means no facts.
 - **Missing fields mean "not confirmed".** `mapping.ts` turns odd fields into null, keeps 3 tips of up to 200 characters, and drops places with no ID, name, or position.
-- **If it fails, search still works,** with MapKit results only. The app waits 5 seconds at most for it, including one retry. A timeout or lost connection is logged (`Foursquare didn't answer`), like a bad answer from Foursquare.
+- **If it fails, search still works,** with MapKit results only. The app waits 5 seconds at most for it, including one retry. The function gives Foursquare 2.5 seconds, so a call that hangs fails in time for the retry (normal searches take 0.5–1.1 s end to end). A timeout or lost connection is logged (`Foursquare didn't answer`), like a bad answer from Foursquare.
 
 ## Real data, loading, and errors
 
