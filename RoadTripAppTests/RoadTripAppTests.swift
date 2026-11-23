@@ -211,6 +211,23 @@ struct TripSessionTests {
         #expect(names(session) == ["Current Location", "Sheetz"])
     }
 
+    // Place Detail says "In Your Trip" for these, and Add to Trip skips them.
+    @Test func containsAPlaceStartStopAndDestination() {
+        let session = session()
+        #expect(!session.contains(raleigh.id))
+
+        session.setStart(.place(home))
+        session.add(wilmington)
+        session.insertStop(raleigh)
+        #expect(session.contains(home.id))          // a place start
+        #expect(session.contains(raleigh.id))       // a stop
+        #expect(session.contains(wilmington.id))    // the destination
+        #expect(!session.contains(sheetz.id))
+
+        session.clear()
+        #expect(!session.contains(wilmington.id))
+    }
+
     @Test func movingAnItemFirstMakesItTheStart() {
         let session = session()
         session.add(raleigh)

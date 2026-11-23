@@ -212,7 +212,7 @@ final class MapHomeViewModel {
     // A place already in the trip (opened from its pin) just shows the planner instead of being added twice.
     // The planner's Add Destination doesn't come through here, so a round trip home still works.
     func addToTrip(_ recommendation: Recommendation) {
-        if !tripSession.items.contains(where: { $0.place?.id == recommendation.id }) {
+        if !tripSession.contains(recommendation.id) {
             tripSession.insertStop(recommendation.place,
                                    distanceAlongRoute: recommendation.routeFit?.distanceAlongRoute)
         }

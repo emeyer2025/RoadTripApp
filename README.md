@@ -76,6 +76,7 @@ Both change the live project, so tell the team first.
 | Nov 23 | Start Trip opens Apple Maps with the destination and every intermediate stop in order, using coordinates and the Avoid Tolls preference; RoadTrip returns to its map with the route framed |
 | Nov 23 | A green **Go** button on the Your Trip card starts the trip in Apple Maps without opening the planner. It shows only for a trip from Current Location and is disabled until the route is ready |
 | Nov 23 | Ask search fixes from the live-Foursquare hand test: Return on a typed sentence (3+ words) runs it as an ask instead of a plain search that found an airport in Tuvalu, and MapKit's suggestions hide while you type one ("Ask instead" is gone). The model loads when you tap the search field, so the first ask keeps its mood words. Foursquare gets 5 seconds and one retry before the places come back without facts. "Checking which places fit your ask…" shows while the AI judge reads, without the weak-signal line. The food you asked for ("bbq") earns 20 points |
+| Nov 23 | Place Detail says **In Your Trip** (with a checkmark) for a place that's already the trip's start, a stop, or its destination, instead of Add to Trip. Tapping it opens the planner |
 
 ### Known limitations
 
