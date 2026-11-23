@@ -71,15 +71,18 @@ struct PlaceDetailView: View {
     }
 
     // Like Apple Maps' place card: Directions is the big button, unless there's already a trip,
-    // and then adding to it is the likelier choice.
+    // and then adding to it is the likelier choice. A place already in the trip says so;
+    // tapping it still opens the planner (addToTrip skips the duplicate).
     private var tripButtons: some View {
         Section {
             HStack {
                 if tripSession.hasTrip {
+                    let isInTrip = tripSession.contains(place.id)
                     Button {
                         mapHome.addToTrip(recommendation)
                     } label: {
-                        Label("Add to Trip", systemImage: "plus.circle.fill")
+                        Label(isInTrip ? "In Your Trip" : "Add to Trip",
+                              systemImage: isInTrip ? "checkmark.circle.fill" : "plus.circle.fill")
                             .frame(maxWidth: .infinity)
                             .foregroundStyle(.white)   // a list tints icons blue, which vanishes on the blue button
                     }
@@ -131,6 +134,16 @@ struct PlaceDetailView: View {
         PlaceDetailView(recommendation: Recommendation.samples[0])
     }
     .previewEnvironment()
+}
+
+#Preview("In Your Trip") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation.samples[0])
+    }
+    .previewEnvironment { model in
+        model.planTrip(to: Recommendation.samples[0].place)
+        model.path = []
+    }
 }
 
 #Preview("No reviews data") {

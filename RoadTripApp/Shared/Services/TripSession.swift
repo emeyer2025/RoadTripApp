@@ -81,6 +81,11 @@ final class TripSession {
 
     var startsAtCurrentLocation: Bool { items.first?.isCurrentLocation ?? true }
 
+    // Whether a place is already one of the trip's items: a place start, a stop, or the destination.
+    func contains(_ id: Place.ID) -> Bool {
+        items.contains { $0.place?.id == id }
+    }
+
     // Routing needs a GPS fix only when Current Location is one of the items.
     var needsLocation: Bool { hasTrip && items.contains(where: \.isCurrentLocation) }
 
