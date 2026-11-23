@@ -2,8 +2,8 @@
 // categories, tips). The app matches them to its MapKit places by name and distance.
 //
 // The Foursquare key lives only in the FOURSQUARE_API_KEY secret; the app never sees it.
-// Only signed-in users can call this (verify_jwt in config.toml). Nothing here is stored:
-// Foursquare's terms let us keep only its IDs.
+// Only signed-in users can call this (isSignedIn below), since every call spends paid credits.
+// Nothing here is stored: Foursquare's terms let us keep only its IDs.
 
 import { toPlace, toRequest } from "./mapping.ts";
 
@@ -16,6 +16,7 @@ const TIMEOUT_MS = 8_000;
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Use POST." }, 405);
+  if (!(await isSignedIn(req))) return json({ error: "Sign in first." }, 401);
 
   const key = Deno.env.get("FOURSQUARE_API_KEY");
   if (!key) return json({ error: "The reviews service isn't set up." }, 500);
@@ -51,6 +52,23 @@ Deno.serve(async (req) => {
   const results: unknown[] = Array.isArray(body?.results) ? body.results : [];
   return json({ places: results.map(toPlace).filter((place) => place !== null) });
 });
+
+// verify_jwt lets the publishable key through with no user, so check for a signed-in user here.
+// Anonymous app users count as signed in.
+async function isSignedIn(req: Request): Promise<boolean> {
+  const auth = req.headers.get("Authorization");
+  const apikey = req.headers.get("apikey");
+  if (!auth || !apikey) return false;
+  try {
+    const response = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, {
+      headers: { Authorization: auth, apikey },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
