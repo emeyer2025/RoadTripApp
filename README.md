@@ -72,17 +72,17 @@ Both change the live project, so tell the team first.
 | Nov 22 | Chips with no trip search only the visible map, so the map stays zoomed near you instead of fitting places miles away |
 | Nov 22 | A "Your Trip to …" card on Search Home (time, distance, stops, End) whenever there's a trip; chips say when they search along the route. Planner rows open Place Detail, and an Edit button shows the reorder handles |
 | Nov 22 | Ask search tried in the app (iPhone Duo simulator, Apple Intelligence): the model takes about 1 s. Fixes from it: the keyword rules pick the map search, mood words must be in the ask, "near me" searches near you even on a trip, and No Results sits under the summary instead of over it |
+| Nov 23 | Foursquare is live: `place-search` deployed with the `FOURSQUARE_API_KEY` secret and $20 of credits. A test search near Chapel Hill found 50 places: 45 with a rating, 46 with open now, 45 with tips. The function now turns away callers who aren't signed in |
 | Nov 23 | Start Trip opens Apple Maps with the destination and every intermediate stop in order, using coordinates and the Avoid Tolls preference; RoadTrip returns to its map with the route framed |
 
 ### Known limitations
 
 **Foursquare data**
 
-- **Not live yet.** Until the `FOURSQUARE_API_KEY` secret is set and `place-search` is deployed, no place has facts, so asks get no AI reason lines (a reason must share a word with the place's Foursquare categories or tips) and fall back to Favorites and thumbs.
 - **Only on ranked food and coffee searches.** Typed searches, Gas, and places with no confident match (by name, within 150 m) have no facts.
 - **The rating ranks places but isn't shown.** The license (§2.3) allows attributes that aren't public in Foursquare's City Guide app "or any successor" for internal use only, and City Guide has shut down. If Foursquare confirms in writing that showing `rating` is allowed, the card's label can come back.
 - **Drive-thru is never confirmed.** It isn't a documented Foursquare attribute, so a drive-thru must-have always shows "Drive-thru: not confirmed".
-- **Calls cost money.** Rating, hours, tips, and attributes are Premium fields, and a ranked search along a route makes about 7 calls. Watch usage in the Foursquare developer console.
+- **Calls cost money.** Rating, hours, tips, and attributes are Premium fields, and a ranked search along a route makes about 7 calls. The account has $20 of prepaid credits with automatic payments off: when they run out, Foursquare refuses and search falls back to MapKit only. Watch usage in the Foursquare developer console.
 
 **Search and ranking**
 
@@ -297,7 +297,7 @@ Users can read and change only their own rows in every table except `places`.
 `supabase/functions/place-search/` searches Foursquare near one point and returns each place's name, position, and facts in the `PlaceFacts` shape (`foursquare_id`, `rating`, `is_open_now`, `has_drive_thru`, `categories`, `tips`). `PlaceFactsRepository` calls it once per search circle, alongside the MapKit search.
 
 - **The key stays on the server,** in the `FOURSQUARE_API_KEY` secret. Never in the app or the repo.
-- **Only signed-in users can call it** (`verify_jwt = true`; anonymous users count).
+- **Only signed-in users can call it** (anonymous users count). `verify_jwt = true` lets the publishable key through on its own, so the function also asks Supabase Auth for the caller's user and answers 401 without one, before any paid call.
 - **Nothing is stored.** Foursquare's terms let us keep only its IDs, so MapKit stays the place source and Foursquare only adds facts.
 - **Matching happens on the phone** (`FactsMatcher`): a MapKit place gets facts only from the one Foursquare place within 150 m whose name matches. No match, or two possible matches, means no facts.
 - **Missing fields mean "not confirmed".** `mapping.ts` turns odd fields into null, keeps 3 tips of up to 200 characters, and drops places with no ID, name, or position.
