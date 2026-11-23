@@ -38,7 +38,9 @@ struct TripPlannerView: View {
 
             Section {
                 Button("Start Trip") {
-                    mapHome.startTrip()
+                    if let url = mapHome.startTrip() {
+                        openURL(url)
+                    }
                 }
                 .disabled(!tripSession.canStartTrip)
             } footer: {

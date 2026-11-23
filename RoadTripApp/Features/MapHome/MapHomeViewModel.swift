@@ -224,13 +224,17 @@ final class MapHomeViewModel {
         detent = .medium
     }
 
-    // Back to the map with the route in view.
-    func startTrip() {
+    // The view opens Apple Maps; leave our map ready for when the user comes back.
+    func startTrip() -> URL? {
+        guard tripSession.canStartTrip,
+              let url = AppleMapsLink.directions(items: tripSession.items, avoidTolls: tripSession.avoidTolls)
+        else { return nil }
         path = []
         detent = .peek
         // Just the route. `.automatic` fits every pin on the map, and a saved place
         // in another state zooms out so far the route can't be seen.
         frameRoute(tripSession.legs)
+        return url
     }
 
     // A place tapped in the planner opens over it, so Back returns to the planner.
