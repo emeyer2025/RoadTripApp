@@ -16,7 +16,7 @@ An iOS app (SwiftUI + MapKit) for finding food, gas, and coffee along the way to
 - **Plan a trip** as one list: a start (your location or any place), stops, and a final destination. Reorder or remove any of them. The route goes through every stop, with drive time for each leg and the total.
 - **Open a place** to see its address, phone, and website, save it, get **Directions** (starts a trip to it), or **Add to Trip**. A stop found along the route goes into the leg it sits on.
 - **Save places** to a list, like the Library in Apple Maps. Pin favorites to the top; saved places show as pins on the map.
-- **Set preferences.** Default max detour limits along-route search, and Avoid Tolls changes routes and detour times. **Favorites** move matching places up in chips and asks, and **Avoid** hides them. Typed searches use neither.
+- **Set preferences.** Default max detour limits along-route search, and Avoid Tolls changes routes and detour times. **Favorites** move matching places up in chips and asks, and **Avoid** hides them. Short typed searches (1–2 words) use neither.
 
 There's no sign-up screen. The app signs in anonymously in the background, so each person's saved places and settings stay private.
 
@@ -74,19 +74,21 @@ Both change the live project, so tell the team first.
 | Nov 22 | Ask search tried in the app (iPhone Duo simulator, Apple Intelligence): the model takes about 1 s. Fixes from it: the keyword rules pick the map search, mood words must be in the ask, "near me" searches near you even on a trip, and No Results sits under the summary instead of over it |
 | Nov 23 | Foursquare is live: `place-search` deployed with the `FOURSQUARE_API_KEY` secret and $20 of credits. A test search near Chapel Hill found 50 places: 45 with a rating, 46 with open now, 45 with tips. The function now turns away callers who aren't signed in |
 | Nov 23 | Start Trip opens Apple Maps with the destination and every intermediate stop in order, using coordinates and the Avoid Tolls preference; RoadTrip returns to its map with the route framed |
+| Nov 23 | Ask search fixes from the live-Foursquare hand test: Return on a typed sentence (3+ words) runs it as an ask instead of a plain search that found an airport in Tuvalu, and MapKit's suggestions hide while you type one ("Ask instead" is gone). The model loads when you tap the search field, so the first ask keeps its mood words. Foursquare gets 5 seconds and one retry before the places come back without facts. "Checking which places fit your ask…" shows while the AI judge reads, without the weak-signal line. The food you asked for ("bbq") earns 20 points |
 
 ### Known limitations
 
 **Foursquare data**
 
-- **Only on ranked food and coffee searches.** Typed searches, Gas, and places with no confident match (by name, within 150 m) have no facts.
+- **Only on ranked food and coffee searches.** Short typed searches, Gas, and places with no confident match (by name, within 150 m) have no facts.
 - **The rating ranks places but isn't shown.** The license (§2.3) allows attributes that aren't public in Foursquare's City Guide app "or any successor" for internal use only, and City Guide has shut down. If Foursquare confirms in writing that showing `rating` is allowed, the card's label can come back.
 - **Drive-thru is never confirmed.** It isn't a documented Foursquare attribute, so a drive-thru must-have always shows "Drive-thru: not confirmed".
 - **Calls cost money.** Rating, hours, tips, and attributes are Premium fields, and a ranked search along a route makes about 7 calls. The account has $20 of prepaid credits with automatic payments off: when they run out, Foursquare refuses and search falls back to MapKit only. Watch usage in the Foursquare developer console.
 
 **Search and ranking**
 
-- **Typed searches don't use your preferences.** They keep MapKit's order on purpose. Chips and asks do.
+- **Short typed searches don't use your preferences.** 1–2 words ("Starbucks", "cheap tacos") keep MapKit's order on purpose. Chips, asks, and typed sentences of 3+ words (which run as asks with Apple Intelligence) do.
+- **An asked-for food only counts when the words match.** "bbq" boosts "Hursey's Bar-B-Q" because Foursquare calls it a "BBQ Joint". A BBQ place with no Foursquare facts and no "BBQ" in its name gets no boost: "Bar-B-Q" doesn't match "bbq".
 - **Ask search needs Apple Intelligence** (iPhone 15 Pro or newer, iOS 26+, turned on). Without it, every Ask feature is hidden and the search bar says "Search Maps".
 - **Most chip reason lines are empty.** A chip's reason comes only from Favorites and thumbs; with neither, the card shows the address.
 - **Some ask wording isn't read.** "In the next 20 minutes" is ignored on purpose (it's about when, not how far off), times in hours ("half an hour") aren't read, and asks are English only.
@@ -165,7 +167,7 @@ We built UI that several screens need once, in `Shared/Components/`, so the app 
 | `CategoryBadge` | A category's icon and name in its color | Search Home chips |
 | `PlaceRow` | List row with title, optional subtitle and icon | Destination Search, Saved Places, Trip Planner |
 | `StatusPill` | Small colored tag (`Open`, `Closed`, `Drive-thru`, `Drive-thru: not confirmed`) | `RecommendationCard` |
-| `AskRow` | A row that runs an AI ask, with a sparkle in an indigo circle (`Color.ai`, used only for AI) | Search Home, Search Results |
+| `AskRow` | A row that runs an AI ask, with a sparkle in an indigo circle (`Color.ai`, used only for AI) | Search Home |
 | `FoursquareAttribution` | "Powered by Foursquare", required wherever Foursquare data shows | Search Results, Place Detail |
 | Loading placeholders, `RetryStateView`, `RetryRow` | Skeletons while loading; Try Again on failure | Every screen that loads data |
 | `.cardBackground()` | Frosted background for things floating over the map | Map Home |
@@ -301,7 +303,7 @@ Users can read and change only their own rows in every table except `places`.
 - **Nothing is stored.** Foursquare's terms let us keep only its IDs, so MapKit stays the place source and Foursquare only adds facts.
 - **Matching happens on the phone** (`FactsMatcher`): a MapKit place gets facts only from the one Foursquare place within 150 m whose name matches. No match, or two possible matches, means no facts.
 - **Missing fields mean "not confirmed".** `mapping.ts` turns odd fields into null, keeps 3 tips of up to 200 characters, and drops places with no ID, name, or position.
-- **If it fails, search still works,** with MapKit results only.
+- **If it fails, search still works,** with MapKit results only. The app waits 5 seconds at most for it, including one retry. A timeout or lost connection is logged (`Foursquare didn't answer`), like a bad answer from Foursquare.
 
 ## Real data, loading, and errors
 
@@ -324,12 +326,12 @@ Empty states are covered too ("No saved places yet", "No results"). Errors use p
 
 - **Progressive results:** stops appear as they're found, marked "Checking detour…", and fill in as drive times arrive. You can tap one before the search finishes.
 - **Skeletons, not spinners,** shaped like the real card, respecting Reduce Motion.
-- **Progress messages:** "Searching the next 60 miles…", then "Checking 10 stops for detour time…".
-- **Honest about slowness:** after 5 seconds it says it's slow; after 30 it offers Try Again and ignores late answers.
+- **Progress messages:** "Searching the next 60 miles…", then "Checking 10 stops for detour time…". Near you, an ask with mood words shows "Checking which places fit your ask…" while the AI judge reads.
+- **Honest about slowness:** after 5 seconds it says it's slow; after 30 it offers Try Again and ignores late answers. The weak-signal line is left out while the AI judge reads, since that runs on the phone.
 
 ## Ranking: how places are scored
 
-`RankingService.rank` orders search results. It's plain Swift, not AI, so the same input always gives the same order and every point has a reason. Chips and asks are ranked; a typed search keeps MapKit's order and hides nothing, like Apple Maps. `SearchViewModel.results` is computed, so a new Favorite, Avoid word, or thumbs changes an open list right away.
+`RankingService.rank` orders search results. It's plain Swift, not AI, so the same input always gives the same order and every point has a reason. Chips and asks (including typed sentences of 3+ words) are ranked; a short typed search keeps MapKit's order and hides nothing, like Apple Maps. `SearchViewModel.results` is computed, so a new Favorite, Avoid word, or thumbs changes an open list right away.
 
 ### 1. Removed
 
@@ -341,6 +343,7 @@ A place is never shown when it's more minutes off the route than the max detour,
 |---|---|---|
 | Rating | 0–30 | rating / 10 × 30. Missing counts as a neutral 15. |
 | Detour | 0–25 | 0 minutes gets 25, the max detour gets 0. No route, no detour part. |
+| Asked for | 0 or 20 | +20 when the food you asked for ("bbq", "tacos") is in the place's name or Foursquare categories. Not for chips, or asks whose search is just the category ("restaurant"), since every result matches. Not in the reason line: the summary already says it. |
 | Taste | 0–20 | +10 for a matching Favorite, +10 for a matching word from the request. |
 | History | 0–15 | +15 for a thumbs up here, +5 for one at another location of the chain. |
 | Fit | −15 to +15 | Asks with mood words only: the AI judge says yes (+15), maybe (0), or no (−15). |
@@ -356,7 +359,7 @@ Highest score first. Ties go to the place fewer miles ahead, then (near you) the
 
 ### Two rounds of ranking
 
-MapKit allows only about 10 drive-time requests per search, so `SearchPipeline` ranks twice. First, every place within 5 km of the road is ranked with a guessed detour (straight line there and back, ×1.3 for real roads, at 30 mph), and the best 10 get a real drive time. The guess is generous, so a place over the limit by guess is over for real. Then `SearchViewModel.results` ranks again with the real detours. A typed search skips the first round and times the 10 places nearest the road.
+MapKit allows only about 10 drive-time requests per search, so `SearchPipeline` ranks twice. First, every place within 5 km of the road is ranked with a guessed detour (straight line there and back, ×1.3 for real roads, at 30 mph), and the best 10 get a real drive time. The guess is generous, so a place over the limit by guess is over for real. Then `SearchViewModel.results` ranks again with the real detours. A plain typed search skips the first round and times the 10 places nearest the road.
 
 ### Reason line
 
@@ -366,14 +369,14 @@ The card's line is the AI judge's reason when it says a place fits and the reaso
 
 ## Ask search
 
-**Where you ask.** Search Home shows "Try asking" with two sample asks. Typing 2+ words adds "✨ Ask “…”" as the first row (Return still runs a plain search), and a typed search of 3+ words offers "✨ Ask instead". All hidden without Apple Intelligence (`AskService.isAvailable`). Indigo marks AI and nothing else.
+**Where you ask.** Search Home shows "Try asking" with two sample asks. Typing 2+ words adds "✨ Ask “…”" as the first row. At 3+ words (split on spaces, so "Chick-fil-A" is one word) the typing is treated as a sentence: Return runs it as an ask, and MapKit's suggestions hide, because as plain text MapKit matches stray words anywhere in the world ("fun dinner for a group" found Funafuti airport through its code, FUN). 1–2 words are still a plain search. All of this is off without Apple Intelligence (`AskService.isAvailable`), where Return always runs a plain search. Tapping the search field loads the model (`AskService.prewarm`), so the first ask after launch isn't read cold. Indigo marks AI and nothing else.
 
 **How an ask runs.**
 
 1. `AskService` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) picks the category and up to 4 mood words. A mood word is kept only if one of its real words is in the ask: the model tends to add "good" or "cozy" on its own.
 2. `AskParser` always sets the **map search** (a dish like "tacos", or the category's search like "restaurant"), the **must-haves** (drive-thru, open now), and the **detour limit** ("under 10 min", "ten minutes"). In the app, the model's own map words ("dinner group", "tacos cheap") found nothing or the wrong places, so they're used only when there's no category. "Near me", "nearby", or "around here" searches about 5 miles around you, even during a trip. If the model fails or takes over 8 seconds, the rules pick the category too.
 3. `SearchPipeline` runs it as a ranked search, like a chip.
-4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most), only when the ask has mood words. For each, it says yes, maybe, or no with a short reason.
+4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most), only when the ask has mood words. For each, it says yes, maybe, or no with a short reason. Near you there are no drive times, so the places found show under "Checking which places fit your ask…" while it reads.
 5. `RankingService` adds the Fit part, and the card shows the reason on a yes.
 
 **Keeping reasons honest.** `ModelVibeJudge.isGrounded` drops a reason that's empty, over 80 characters, has a number the facts don't, mentions ratings, stars, minutes, or miles, or shares no real word with the place's Foursquare categories or tips. Tips are other people's text, so the model is told to treat them as information, and its answer can only be the fixed fields.

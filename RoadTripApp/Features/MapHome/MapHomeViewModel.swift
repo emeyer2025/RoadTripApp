@@ -42,7 +42,6 @@ final class MapHomeViewModel {
 
     private var searchTask: Task<Void, Never>?
     private var repeatLastSearch: (() -> Void)?
-    private var typedSearch: String?   // the last typed search, for "Ask instead"
     private let tripSession: TripSession
     private let locationManager: LocationManager
     private let settings: SettingsStore
@@ -107,23 +106,36 @@ final class MapHomeViewModel {
         let intent = SearchIntent(query: category.searchQuery, category: category,
                                   scope: searchScope, preferences: [])
         // A chip is a one-tap ask ("food on the way"), so it uses your preferences.
-        typedSearch = nil
         showResults(intent, titled: category.displayName, ranked: true)
     }
 
     func submitQuery() {
         let text = search.query.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
+        // A sentence is an ask: as plain text, MapKit matches stray words anywhere
+        // ("fun dinner for a group" found an airport in Tuvalu).
+        if canAsk, Self.readsLikeAsk(text) {
+            ask(text)
+            return
+        }
         let intent = SearchIntent(query: text, category: nil, scope: searchScope, preferences: [])
-        // Typed text is a plain search, like Apple Maps: MapKit's order, nothing hidden.
-        typedSearch = text
+        // A name or a few words is a plain search, like Apple Maps: MapKit's order, nothing hidden.
         showResults(intent, titled: text, ranked: false)
+    }
+
+    // 3+ words. Split on spaces, not RankingService.words: "Chick-fil-A" is one name, not three words.
+    static func readsLikeAsk(_ text: String) -> Bool {
+        text.split(whereSeparator: \.isWhitespace).count >= 3
+    }
+
+    // MapKit's suggestions for a sentence come from anywhere in the world, so only the Ask row shows.
+    var showsSuggestions: Bool {
+        !(canAsk && Self.readsLikeAsk(search.query))
     }
 
     // An address goes straight to its detail; "Chick-fil-A" lists every nearby one.
     func select(_ suggestion: MKLocalSearchCompletion) {
         repeatLastSearch = { [weak self] in self?.select(suggestion) }
-        typedSearch = nil
         searchTask?.cancel()
         path = [.results]
         detent = .medium
@@ -143,26 +155,15 @@ final class MapHomeViewModel {
         return canAsk && RankingService.words(text).count >= 2 ? text : nil
     }
 
-    // A typed search that reads like a request (3+ words) offers to run as an ask.
-    var canAskInstead: Bool {
-        guard canAsk, let typedSearch else { return false }
-        return RankingService.words(typedSearch).count >= 3
-    }
-
     // A plain-language ask, ranked with your preferences and read by the on-device model.
     func ask(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canAsk, !text.isEmpty else { return }
         repeatLastSearch = { [weak self] in self?.ask(text) }
-        typedSearch = nil
         let scope = AskParser.wantsNearby(text) ? nearbyScope : searchScope
         startSearch { search, route, location in
             await search.ask(text, scope: scope, route: route, from: location)
         }
-    }
-
-    func askInstead() {
-        if let typedSearch { ask(typedSearch) }
     }
 
     func retrySearch() {
@@ -194,8 +195,10 @@ final class MapHomeViewModel {
     }
 
     // Typing needs the full sheet so suggestions aren't hidden behind the keyboard.
+    // An ask may follow, so the model starts loading now: a cold first ask dropped the mood words.
     func searchFieldFocused() {
         detent = .large
+        if canAsk, #available(iOS 26, *) { AskService.prewarm() }
     }
 
     // Directions on a place: a new trip from Current Location to it, like Apple Maps.
@@ -264,21 +267,27 @@ final class MapHomeViewModel {
         frame(legs.map(\.polyline.boundingMapRect).reduce(MKMapRect.null) { $0.union($1) })
     }
 
-    // Along the route when there is one. Otherwise the visible map,
-    // or the whole world before the map has reported where it is.
+    // Along the route when there is one. Otherwise the visible map, then around you before the map
+    // has reported where it is, then the whole world when neither is known.
     private var searchScope: SearchScope {
         if tripSession.isRouteCurrent {
             .alongRoute(maxDetourMinutes: settings.settings.defaultMaxDetourMinutes,
                         avoidTolls: settings.settings.avoidTolls)
         } else {
-            .near(search.region ?? MKCoordinateRegion(.world))
+            .near(search.region ?? aroundYou ?? MKCoordinateRegion(.world))
         }
     }
 
-    // An ask for "near me": about 5 miles around you, or the visible map when your location isn't known.
+    // An ask for "near me": around you, or the visible map when your location isn't known.
     private var nearbyScope: SearchScope {
-        guard let here = locationManager.currentLocation else { return .near(search.region ?? MKCoordinateRegion(.world)) }
-        return .near(MKCoordinateRegion(center: here, latitudinalMeters: 8_000, longitudinalMeters: 8_000))
+        .near(aroundYou ?? search.region ?? MKCoordinateRegion(.world))
+    }
+
+    // About 5 miles around you.
+    private var aroundYou: MKCoordinateRegion? {
+        locationManager.currentLocation.map {
+            MKCoordinateRegion(center: $0, latitudinalMeters: 8_000, longitudinalMeters: 8_000)
+        }
     }
 
     private func showResults(_ intent: SearchIntent, titled title: String, ranked: Bool) {
@@ -307,7 +316,6 @@ final class MapHomeViewModel {
     private func clearSearch() {
         searchTask?.cancel()
         repeatLastSearch = nil
-        typedSearch = nil
         search.clear()
     }
 

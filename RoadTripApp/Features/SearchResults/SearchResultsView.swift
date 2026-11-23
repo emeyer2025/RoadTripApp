@@ -8,32 +8,26 @@
 import SwiftUI
 
 // Results for a search, a category chip, or an ask. Each row opens that place's detail.
-// An ask shows what it understood; a long typed search offers to run as an ask.
+// An ask shows what it understood.
 // Long searches fill in as they go: status on top, stops as they're found, skeletons until the first one.
 struct SearchResultsView: View {
     @Environment(MapHomeViewModel.self) private var model
 
     var body: some View {
         List {
-            if model.canAskInstead || model.search.summary != nil {
+            if let summary = model.search.summary {
                 Section {
-                    if model.canAskInstead {
-                        Button(action: model.askInstead) {
-                            AskRow(title: "Ask instead", subtitle: "Uses your preferences")
-                        }
-                    }
-                    if let summary = model.search.summary {
-                        Label(summary, systemImage: "sparkles")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.ai)
-                            .listRowBackground(Color.clear)   // reads as a subtitle, not a row
-                    }
+                    Label(summary, systemImage: "sparkles")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.ai)
+                        .listRowBackground(Color.clear)   // reads as a subtitle, not a row
                 }
             }
 
             Section {
                 if case .loading(let status, let found) = model.search.phase {
-                    LoadingStatusRow(text: status, isSlow: model.search.isSlow)
+                    // The AI judge runs on the phone, so a slow judge isn't a weak signal.
+                    LoadingStatusRow(text: status, isSlow: model.search.isSlow && model.search.waitsOnNetwork)
                     if found.isEmpty {
                         ForEach(0..<4, id: \.self) { _ in
                             RecommendationSkeleton()
@@ -47,7 +41,7 @@ struct SearchResultsView: View {
                     }
                 }
 
-                // In the list, not over it, so it sits under the summary and "Ask instead".
+                // In the list, not over it, so it sits under the summary.
                 if case .loaded(let found) = model.search.phase, found.isEmpty {
                     noResults
                         .listRowBackground(Color.clear)

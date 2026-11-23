@@ -922,32 +922,60 @@ struct MapHomeTripTests {
 
 // Ask search on Map Home. In this file to reuse MapHomeTripTests' fakes.
 extension MapHomeTripTests {
-    @Test func longTypedSearchOffersAskInstead() {
-        let model = mapHome(session())
-        model.canAsk = true
-        model.search.query = "fun dinner for a group"
-        model.submitQuery()
-        #expect(model.canAskInstead)
-        model.path = []   // back home: clears the search
-        #expect(!model.canAskInstead)
+    @Test(arguments: [("Chick-fil-A", false), ("cheap tacos", false), ("fun dinner for a group", true),
+                      ("  quiet   coffee shop ", true)])
+    func aSentenceReadsLikeAnAsk(text: String, isAsk: Bool) {
+        #expect(MapHomeViewModel.readsLikeAsk(text) == isAsk)
     }
 
-    @Test func noAskInsteadForShortSearchesChipsOrWithoutAI() {
+    // Waits for the search itself to start, then says whether it ran as an ask: only an ask has a summary.
+    private func ranAsAsk(_ model: MapHomeViewModel) async -> Bool? {
+        for _ in 0..<10_000 {
+            switch model.search.phase {
+            case .idle: break
+            case .loading(let status, _) where status == "Understanding your ask…": break
+            default: return model.search.summary != nil
+            }
+            await Task.yield()
+        }
+        return nil
+    }
+
+    @Test func returnOnASentenceAsks() async {
         let model = mapHome(session())
         model.canAsk = true
-        model.search.query = "Starbucks coffee"
+        model.search.asker.usesModel = false   // the rules alone, no model call
+        model.search.query = "fill up the tank"    // gas: MapKit only, so no paid Foursquare call
         model.submitQuery()
-        #expect(!model.canAskInstead)
+        #expect(await ranAsAsk(model) == true)
+        model.path = []   // back home: cancels the search
+    }
 
+    @Test func returnStaysPlainForShortSearchesOrWithoutAI() async {
+        let model = mapHome(session())
+        model.canAsk = true
+        model.search.query = "cheap tacos"
+        model.submitQuery()
+        #expect(await ranAsAsk(model) == false)
+        model.path = []
+
+        model.canAsk = false
         model.search.query = "fun dinner for a group"
         model.submitQuery()
-        model.searchCategory(.gas)
-        #expect(!model.canAskInstead)
-
-        model.submitQuery()
-        model.canAsk = false
-        #expect(!model.canAskInstead)
+        #expect(await ranAsAsk(model) == false)
         model.path = []
+    }
+
+    @Test func suggestionsHideWhileTypingASentence() {
+        let model = mapHome(session())
+        model.canAsk = true
+        model.search.query = "quiet coffee"
+        #expect(model.showsSuggestions)
+        model.search.query = "quiet coffee shop to work"
+        #expect(!model.showsSuggestions)
+        model.canAsk = false
+        #expect(model.showsSuggestions)
+        model.search.query = ""
     }
 
     @Test func askRowShowsFromTwoWords() {

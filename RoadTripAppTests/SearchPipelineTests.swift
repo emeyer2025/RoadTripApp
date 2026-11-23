@@ -75,6 +75,7 @@ private actor FakeDriveTimer: DriveTimer {
 
 private struct FakeJudge: VibeJudge {
     let likes: Place.ID
+    func willJudge(_ intent: SearchIntent, places: [Recommendation]) -> Bool { true }
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment] {
         places.contains { $0.id == likes } ? [likes: Judgment(fit: .yes, reason: "Big tables")] : [:]
     }
@@ -166,6 +167,35 @@ struct SearchPipelineTests {
         #expect(typed.allSatisfy { $0.judgment == nil })
     }
 
+    // Near you, the judge's wait is on the phone: the status says so, and isn't blamed on signal.
+    @Test func aNearbyAskSaysWhenTheJudgeReads() async throws {
+        let nearby = SearchIntent(query: "restaurant", category: .restaurant,
+                                  scope: .near(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 35.2, longitude: -79.0),
+                                                                  latitudinalMeters: 8_000, longitudinalMeters: 8_000)),
+                                  preferences: ["fun"])
+        var updates: [SearchProgress] = []
+        _ = try await pipeline(FakeSource(fifteen), judge: FakeJudge(likes: "Stop 3"))
+            .recommendations(for: nearby, rankedWith: inputs(), route: nil, from: nil) { updates.append($0) }
+        #expect(updates.count == 1)
+        #expect(updates.first?.status == "Checking which places fit your ask…")
+        #expect(updates.first?.found.count == fifteen.count)
+        #expect(updates.first?.waitsOnNetwork == false)
+
+        // No judge run (a chip, or no Apple Intelligence): no judge step.
+        updates = []
+        _ = try await pipeline(FakeSource(fifteen))
+            .recommendations(for: nearby, rankedWith: inputs(), route: nil, from: nil) { updates.append($0) }
+        #expect(updates.isEmpty)
+    }
+
+    @Test func theModelJudgeOnlyRunsForMoodWordsWithTheModel() {
+        let chip = food()
+        let withMood = SearchIntent(query: "restaurant", category: .restaurant, scope: chip.scope, preferences: ["fun"])
+        #expect(ModelVibeJudge(usesModel: true).willJudge(withMood, places: fifteen))
+        #expect(!ModelVibeJudge(usesModel: true).willJudge(chip, places: fifteen))
+        #expect(!ModelVibeJudge(usesModel: false).willJudge(withMood, places: fifteen))
+    }
+
     // MARK: Kept from before
 
     @Test func repeatsAndPlacesBehindYouAreSkipped() async throws {
@@ -195,5 +225,6 @@ struct SearchPipelineTests {
         #expect(updates.first?.found.isEmpty == true)
         #expect(updates.contains { $0.status.hasPrefix("Checking 10 stops") && $0.found.count == 10 })
         #expect(updates.contains { $0.found.contains { $0.isCheckingFit } })
+        #expect(updates.allSatisfy { $0.waitsOnNetwork })   // along a route, drive times really are network
     }
 }

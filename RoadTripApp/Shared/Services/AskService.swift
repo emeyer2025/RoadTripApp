@@ -46,14 +46,24 @@ struct AskService {
                             mustHaves: AskParser.mustHaves(in: request), request: request)
     }
 
+    // Loads the model before the first ask: cold, the first ask after launch lost its mood words.
+    @available(iOS 26, *)
+    static func prewarm() {
+        guard SystemLanguageModel.default.isAvailable else { return }
+        LanguageModelSession(instructions: instructions).prewarm()
+    }
+
+    // Shared by read(_:) and prewarm() so they can't drift apart.
+    private static let instructions = """
+        You read a driver's request for a stop on a road trip. Choose the kind of place, 1 to 3 words \
+        to search a map for, and the mood or taste words the driver used (like "fun", "cozy", \
+        "good for groups", "date night"). Don't put times, distances, "drive-thru", or "open now" \
+        in any answer; the app reads those itself.
+        """
+
     @available(iOS 26, *)
     private static func read(_ text: String) async throws -> AskAnswer {
-        let session = LanguageModelSession(instructions: """
-            You read a driver's request for a stop on a road trip. Choose the kind of place, 1 to 3 words \
-            to search a map for, and the mood or taste words the driver used (like "fun", "cozy", \
-            "good for groups", "date night"). Don't put times, distances, "drive-thru", or "open now" \
-            in any answer; the app reads those itself.
-            """)
+        let session = LanguageModelSession(instructions: instructions)
         let asked = try await session.respond(to: text, generating: AskedSearch.self,
                                               options: GenerationOptions(samplingMode: .greedy)).content
         return AskAnswer(category: asked.category, searchWords: asked.searchWords, preferences: asked.preferences)

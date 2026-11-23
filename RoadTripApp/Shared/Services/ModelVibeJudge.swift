@@ -14,8 +14,12 @@ struct ModelVibeJudge: VibeJudge {
     var usesModel = AskService.isAvailable
     var timeout: Duration = .seconds(10)
 
+    func willJudge(_ intent: SearchIntent, places: [Recommendation]) -> Bool {
+        usesModel && Self.needsModel(for: intent, places: places)
+    }
+
     func judge(_ intent: SearchIntent, places: [Recommendation]) async -> [Place.ID: Judgment] {
-        guard usesModel, Self.needsModel(for: intent, places: places) else { return [:] }
+        guard willJudge(intent, places: places) else { return [:] }
         guard #available(iOS 26, *) else { return [:] }
         let prompt = Self.prompt(for: intent, places: places)
         guard let verdicts = try? await withTimeout(timeout, { try await Self.read(prompt) }) else { return [:] }

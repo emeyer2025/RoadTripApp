@@ -39,7 +39,9 @@ Deno.serve(async (req) => {
       headers: { Authorization: `Bearer ${key}`, "X-Places-Api-Version": API_VERSION, Accept: "application/json" },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    // A timeout or lost connection. Logged like a bad answer below, so the dashboard shows both.
+    console.error(`Foursquare didn't answer: ${error}`);
     return json({ error: "Foursquare didn't answer." }, 502);
   }
   if (!response.ok) {
