@@ -16,7 +16,17 @@ struct PlaceDetailView: View {
     @Environment(MapHomeViewModel.self) private var mapHome
     @Environment(TripSession.self) private var tripSession
     @Environment(SavedPlacesStore.self) private var savedPlaces
+    @Environment(LocationManager.self) private var locationManager
+    @Environment(SettingsStore.self) private var settings
     @State private var isConfirmingNewTrip = false
+    @State private var viewModel: PlaceDetailViewModel
+
+    init(recommendation: Recommendation, mustHaves: [MustHave] = [],
+         driveTimer: any DriveTimer = RouteService()) {
+        self.recommendation = recommendation
+        self.mustHaves = mustHaves
+        _viewModel = State(initialValue: PlaceDetailViewModel(driveTimer: driveTimer))
+    }
 
     private var place: Place { recommendation.place }
 
@@ -98,18 +108,38 @@ struct PlaceDetailView: View {
             .controlSize(.large)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+            // Again when your location first shows up or Avoid Tolls changes, not on every GPS fix.
+            .task(id: DriveTimeKey(placeID: place.id, hasLocation: locationManager.currentLocation != nil,
+                                   avoidTolls: settings.settings.avoidTolls)) {
+                await viewModel.loadDriveTime(from: locationManager.currentLocation, to: place.coordinate,
+                                              avoidTolls: settings.settings.avoidTolls)
+            }
         }
     }
 
+    private struct DriveTimeKey: Equatable {
+        let placeID: Place.ID
+        let hasLocation: Bool
+        let avoidTolls: Bool
+    }
+
+    // The text shrinks a little rather than cut off: next to Add to Trip on the small screen,
+    // even "Directions" runs a few points over.
     @ViewBuilder
     private func directionsButton(isProminent: Bool) -> some View {
         let button = Button {
             directions()
         } label: {
-            Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+            Label(viewModel.directionsTitle(isFullWidth: isProminent),
+                  systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity)
                 .foregroundStyle(isProminent ? Color.white : Color.accentColor)
+                .animation(.default, value: viewModel.driveTimeText)
         }
+        .accessibilityLabel("Directions")
+        .accessibilityValue(viewModel.driveTimeText.map { "\($0) drive" } ?? "")
         if isProminent {
             button.buttonStyle(.borderedProminent)
         } else {
@@ -154,3 +184,48 @@ struct PlaceDetailView: View {
     }
     .previewEnvironment()
 }
+
+#if DEBUG
+// Downtown Chapel Hill, so the drive-time previews have somewhere to start from.
+@MainActor private func previewLocation() -> LocationManager {
+    let manager = LocationManager()
+    manager.currentLocation = CLLocationCoordinate2D(latitude: 35.9132, longitude: -79.0558)
+    return manager
+}
+
+#Preview("Drive time") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation.samples[0], driveTimer: PreviewDriveTimer())
+            .environment(previewLocation())
+    }
+    .previewEnvironment()
+}
+
+#Preview("Drive time, in a trip") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation.samples[0],
+                        driveTimer: PreviewDriveTimer(seconds: 95 * 60))
+            .environment(previewLocation())
+    }
+    .previewEnvironment { model in
+        model.planTrip(to: Recommendation.samples[1].place)
+        model.path = []
+    }
+}
+
+#Preview("Drive time loading") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation.samples[0], driveTimer: PreviewDriveTimer(hangs: true))
+            .environment(previewLocation())
+    }
+    .previewEnvironment()
+}
+
+#Preview("Drive time failed") {
+    NavigationStack {
+        PlaceDetailView(recommendation: Recommendation.samples[0], driveTimer: PreviewDriveTimer(fails: true))
+            .environment(previewLocation())
+    }
+    .previewEnvironment()
+}
+#endif
