@@ -94,6 +94,35 @@ struct AskParserTests {
         #expect(AskParser.maxDetour(in: "a 5‑minute detour") == 5)
     }
 
+    @Test(arguments: [("food within half an hour", 30), ("tacos within a half hour", 30), ("a half-hour detour", 30),
+                      ("coffee within half-an-hour", 30), ("coffee in an hour", 60), ("bbq within one hour", 60),
+                      ("pizza under 1 hr", 60), ("Coffee in an HOUR", 60)])
+    func hoursAreReadAsMinutes(ask: String, minutes: Int) {
+        #expect(AskParser.maxDetour(in: ask) == minutes)
+    }
+
+    // "Next" is about when, not how far off. An hour and a half is over the 60-minute limit, not 60 or 30.
+    @Test(arguments: ["gas in the next 20 minutes", "food in the next half hour", "gas in the next hour",
+                      "gas in the next one hour", "bbq within an hour and a half", "bbq within one and a half hours",
+                      "pizza within 2 hours", "happy hour drinks"])
+    func hoursFollowTheSameRules(ask: String) {
+        #expect(AskParser.maxDetour(in: ask) == nil)
+    }
+
+    @Test func hoursSetTheDetourLimit() {
+        let intent = AskService.intent(for: "Food within half an hour", answer: nil, scope: alongRoute)
+        #expect(intent.category == .restaurant)
+        #expect(maxDetour(intent) == 30)
+    }
+
+    @Test func otherBBQSpellingsSearchForBBQ() {
+        for ask in ["barbecue lunch on the way", "barbeque near Asheville", "bar-b-q for dinner"] {
+            let intent = AskService.intent(for: ask, answer: nil, scope: alongRoute)
+            #expect(intent.category == .restaurant, "\(ask)")
+            #expect(intent.query == "bbq", "\(ask)")
+        }
+    }
+
     @Test func wordMinutesSetTheDetourLimit() {
         let intent = AskService.intent(for: "bbq within fifteen minutes", answer: nil, scope: alongRoute)
         #expect(maxDetour(intent) == 15)
@@ -172,6 +201,7 @@ struct AskAnswerTests {
 
     @Test func minutesInWordsAreNotMoods() {
         #expect(answer(words: "restaurant", ["ten minutes", "cozy"]).cleanPreferences == ["cozy"])
+        #expect(answer(words: "restaurant", ["within half an hour", "cozy"]).cleanPreferences == ["cozy"])
     }
 
     @Test func noCategoryFromTheModelFallsBackToTheRules() {

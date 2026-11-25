@@ -58,7 +58,7 @@ struct RankingService {
         static let rating = 30.0            // a 10/10 place
         static let missingRating = 15.0     // neutral: half of `rating`
         static let detour = 25.0            // a 0-minute detour; the max detour gets 0
-        static let asked = 20.0             // the food you asked for is in the name or Foursquare categories
+        static let asked = 20.0             // the food you asked for (any spelling) is in the name or Foursquare categories
         static let favorite = 10.0
         static let preference = 10.0
         static let likedPlace = 15.0
@@ -123,8 +123,8 @@ struct RankingService {
             parts.append(ScorePart(kind: .detour, points: points, detail: "\(detour) min"))
         }
 
-        // "bbq" in "Hursey's Bar-B-Q"'s "BBQ Joint". Skipped when the search is only the category's
-        // ("restaurant", "coffee"): every result matches that, so chips are unaffected.
+        // "bbq" in "Hursey's Bar-B-Q" (another spelling) or its "BBQ Joint". Skipped when the search is
+        // only the category's ("restaurant", "coffee"): every result matches that, so chips are unaffected.
         if intent.query != intent.category?.searchQuery, Self.matches(intent.query, in: texts) {
             parts.append(ScorePart(kind: .asked, points: Points.asked, detail: intent.query))
         }
@@ -192,15 +192,31 @@ extension RankingService {
             .filter { !$0.isEmpty }
     }
 
-    // True when the phrase's words appear together, in order, in one of the texts.
-    // "Thai" matches "Thai Restaurant" but not "Thailand Tires".
+    // True when the phrase's words, or another spelling of them, appear together, in order, in one of
+    // the texts. "Thai" matches "Thai Restaurant" but not "Thailand Tires"; "bbq" matches "Bar-B-Q".
     static func matches(_ phrase: String, in texts: [[String]]) -> Bool {
         let target = words(phrase)
         guard !target.isEmpty else { return false }
-        return texts.contains { text in
-            text.count >= target.count
-                && (0...(text.count - target.count)).contains { Array(text[$0 ..< $0 + target.count]) == target }
+        return spellings(of: target).contains { target in
+            texts.contains { text in
+                text.count >= target.count
+                    && (0...(text.count - target.count)).contains { Array(text[$0 ..< $0 + target.count]) == target }
+            }
         }
+    }
+
+    // Spellings of one food, so asking for (or avoiding) "bbq" finds "Hursey's Bar-B-Q" even when
+    // Foursquare has no "BBQ Joint" for it. A short, hand-picked list, not a fuzzy matcher. Written as
+    // `words` makes them, so "Bar-B-Q" is "bar b q".
+    private static let sameFood: [[String]] = [
+        ["bbq", "bar b q", "barbecue", "barbeque", "bar b que"],
+    ]
+
+    // The words, plus their other spellings when the whole phrase is one in `sameFood`.
+    private static func spellings(of target: [String]) -> [[String]] {
+        let phrase = target.joined(separator: " ")
+        guard let group = sameFood.first(where: { $0.contains(phrase) }) else { return [target] }
+        return group.map(words)
     }
 
     // "Chick-fil-A – Eastgate" → "chick fil a", so a thumbs up carries to the chain's other locations.
