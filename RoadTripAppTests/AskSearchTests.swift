@@ -3,6 +3,7 @@
 //  RoadTripAppTests
 //
 
+import FoundationModels
 import MapKit
 import Testing
 @testable import RoadTripApp
@@ -152,8 +153,9 @@ struct AskParserTests {
 // The same asks through the on-device model. Only runs with Apple Intelligence (the iOS 27.2 simulator
 // with Apple Intelligence on in the Mac's System Settings). Must-haves and the detour always come from
 // the rules. Fast Food and Restaurant count as each other, since that split is a judgment call; map
-// words and mood words can vary, so only their shape is checked.
-@Suite(.enabled(if: AskService.isAvailable))
+// words and mood words can vary, so only their shape is checked. One ask at a time, like the app: 21 at
+// once stalled the whole test run for 8 seconds, every ask timed out, and only the rules answered.
+@Suite(.serialized, .enabled(if: AskService.isAvailable))
 struct AskModelTests {
     @Test(arguments: twentyAsks)
     func modelReadsTheAsk(_ expected: AskCase) async {
@@ -169,6 +171,49 @@ struct AskModelTests {
     @Test func moodWordsAreKept() async {
         let intent = await AskService().intent(for: "fun restaurant for my group of friends", scope: alongRoute)
         #expect(!intent.preferences.isEmpty)
+    }
+}
+
+// The cold first ask is tried again; answers the model won't change aren't.
+struct AskRetryTests {
+    private struct ColdModel: Error {}
+
+    @Test func aFailedFirstTryIsTriedOnceMore() async throws {
+        var tries = 0
+        let answer = try await AskService.retryingOnce {
+            tries += 1
+            if tries == 1 { throw ColdModel() }
+            return "pizza"
+        }
+        #expect(answer == "pizza")
+        #expect(tries == 2)
+    }
+
+    @Test func aSecondFailureGivesUp() async {
+        var tries = 0
+        await #expect(throws: ColdModel.self) {
+            try await AskService.retryingOnce { () async throws -> String in
+                tries += 1
+                throw ColdModel()
+            }
+        }
+        #expect(tries == 2)
+    }
+
+    @available(iOS 26, *)
+    @Test func aGuardrailIsNotTriedAgain() async {
+        var tries = 0
+        await #expect(throws: LanguageModelSession.GenerationError.self) {
+            try await AskService.retryingOnce { () async throws -> String in
+                tries += 1
+                throw LanguageModelSession.GenerationError.guardrailViolation(.init(debugDescription: "test"))
+            }
+        }
+        #expect(tries == 1)
+    }
+
+    @Test func aCancelledAskIsNotTriedAgain() {
+        #expect(!AskService.isWorthRetrying(CancellationError()))
     }
 }
 
