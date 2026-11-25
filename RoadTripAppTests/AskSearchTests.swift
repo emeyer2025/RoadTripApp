@@ -155,11 +155,23 @@ struct AskParserTests {
 // the rules. Fast Food and Restaurant count as each other, since that split is a judgment call; map
 // words and mood words can vary, so only their shape is checked. One ask at a time, like the app: 21 at
 // once stalled the whole test run for 8 seconds, every ask timed out, and only the rules answered.
+// Each ask must get the model's own answer: the rules alone pass the category and detour checks.
 @Suite(.serialized, .enabled(if: AskService.isAvailable))
 struct AskModelTests {
+    // One throwaway ask first, with room for a cold model (it took 8 s in a full run), like the app
+    // loading the model when you tap the search field. Every ask after it gets the app's usual 8 seconds.
+    private static let warmUp = Task { await AskService(timeout: .seconds(30)).modelAnswer(for: "coffee nearby") }
+
+    private func modelIntent(for ask: String) async -> SearchIntent {
+        #expect(await Self.warmUp.value != nil, "the model didn't answer even with 30 seconds")
+        let answer = await AskService().modelAnswer(for: ask)
+        #expect(answer != nil, "the model didn't answer in 8 seconds, so only the rules were checked")
+        return AskService.intent(for: ask, answer: answer, scope: alongRoute)
+    }
+
     @Test(arguments: twentyAsks)
     func modelReadsTheAsk(_ expected: AskCase) async {
-        let intent = await AskService().intent(for: expected.ask, scope: alongRoute)
+        let intent = await modelIntent(for: expected.ask)
         let food: Set<PlaceCategory?> = [.fastFood, .restaurant]
         #expect(intent.category == expected.category || (food.contains(intent.category) && food.contains(expected.category)))
         #expect(intent.mustHaves == expected.mustHaves)
@@ -169,7 +181,7 @@ struct AskModelTests {
     }
 
     @Test func moodWordsAreKept() async {
-        let intent = await AskService().intent(for: "fun restaurant for my group of friends", scope: alongRoute)
+        let intent = await modelIntent(for: "fun restaurant for my group of friends")
         #expect(!intent.preferences.isEmpty)
     }
 }
