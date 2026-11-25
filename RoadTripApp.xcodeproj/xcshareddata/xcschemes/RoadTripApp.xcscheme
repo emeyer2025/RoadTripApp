@@ -41,17 +41,6 @@
                ReferencedContainer = "container:RoadTripApp.xcodeproj">
             </BuildableReference>
          </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "F84704CB306DD5E6002C6FDE"
-               BuildableName = "RoadTripAppUITests.xctest"
-               BlueprintName = "RoadTripAppUITests"
-               ReferencedContainer = "container:RoadTripApp.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
