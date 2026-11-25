@@ -54,16 +54,16 @@ enum AskParser {
     private static let numberWords: [String: Int] = Dictionary(uniqueKeysWithValues:
         (units + teens).enumerated().map { ($1, $0 + 1) } + tens.enumerated().map { ($1, $0 * 10 + 20) })
 
-    // Number words to digits ("twenty-five" → "25"), and typographic hyphens to "-", so the minutes rule
-    // reads them all alike. Lowercase text only. English only, up to sixty; larger numbers are out of
-    // range anyway. Future wording ("half an hour") belongs here too.
+    // Number words to digits ("twenty-five" → "25"), hours to minutes ("half an hour" → "30 minutes"),
+    // and typographic hyphens to "-", so the minutes rule reads them all alike. Lowercase text only.
+    // English only, up to sixty; larger numbers are out of range anyway.
     static func plainNumbers(_ text: String) -> String {
         // Pasted text can have a non-breaking hyphen, which would split "twenty‑five" into 20 and 5.
         let text = text.replacing(try! Regex("[‐‑‒–]"), with: "-")
         // Tens first, so "twenty five" is 25 and not "20 5". \b keeps "often" and "someone" as they are.
         let tensAndUnit = try! Regex(#"\b(\#(tens.joined(separator: "|")))(?:[\s-]+(\#(units.joined(separator: "|"))))?\b"#)
         let single = try! Regex(#"\b(\#((units + teens).joined(separator: "|")))\b"#)
-        return text
+        let digits = text
             .replacing(tensAndUnit) { match in
                 let ten = match.output[1].substring.flatMap { numberWords[String($0)] } ?? 0
                 let unit = match.output[2].substring.flatMap { numberWords[String($0)] } ?? 0
@@ -72,6 +72,21 @@ enum AskParser {
             .replacing(single) { match in
                 match.output[1].substring.flatMap { numberWords[String($0)] }.map(String.init) ?? ""
             }
+        return minutes(fromHours: digits)
+    }
+
+    // After number words, so "one hour" is already "1 hour". The 90-minute forms go first, so "an hour
+    // and a half" isn't read as 60 and "1 and a half hours" isn't read as 30; 90 is over the limit, so
+    // those asks are ignored. "next hour" has no "an", so it's skipped like "next 20 minutes".
+    private static func minutes(fromHours text: String) -> String {
+        let hour = #"(?:hours?|hrs?)"#
+        let ninety = try! Regex(#"\b(?:an?|1)\s+\#(hour)\s+and\s+a\s+half\b|\b1\s+and\s+a\s+half\s+\#(hour)\b"#)
+        let half = try! Regex(#"\bhalf[\s-]+(?:an?[\s-]+)?\#(hour)\b"#)
+        let whole = try! Regex(#"\b(?:an?|1)\s+\#(hour)\b"#)
+        return text
+            .replacing(ninety, with: "90 minutes")
+            .replacing(half, with: "30 minutes")
+            .replacing(whole, with: "60 minutes")
     }
 
     // Checked in this order, so "drive through coffee" is Coffee and "fast food" isn't Restaurant.
@@ -88,8 +103,9 @@ enum AskParser {
         return categoryWords.first { _, phrases in phrases.contains { RankingService.matches($0, in: words) } }?.0
     }
 
-    // Dish words a map search understands better than "restaurant".
-    private static let dishes = ["bbq", "barbecue", "tacos", "taco", "sushi", "pizza", "burger", "burgers",
+    // Dish words a map search understands better than "restaurant". "bbq" also finds "barbecue" and
+    // "bar-b-q" (RankingService.sameFood), so they aren't listed: two would make the search "bbq barbecue".
+    private static let dishes = ["bbq", "tacos", "taco", "sushi", "pizza", "burger", "burgers",
                                  "chicken sandwich", "wings", "ramen", "pho", "seafood", "steak", "breakfast",
                                  "brunch", "thai", "mexican", "chinese", "italian", "indian"]
 

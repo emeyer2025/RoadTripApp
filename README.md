@@ -40,7 +40,7 @@ Both change the live project, so tell the team first.
 
 ## Status and next steps
 
-*Last updated: November 23, 2026. Update this section whenever you finish something.*
+*Last updated: November 24, 2026. Update this section whenever you finish something.*
 
 ### Done
 
@@ -78,6 +78,7 @@ Both change the live project, so tell the team first.
 | Nov 23 | A green **Go** button on the Your Trip card starts the trip in Apple Maps without opening the planner. It shows only for a trip from Current Location and is disabled until the route is ready |
 | Nov 23 | Ask search fixes from the live-Foursquare hand test: Return on a typed sentence (3+ words) runs it as an ask instead of a plain search that found an airport in Tuvalu, and MapKit's suggestions hide while you type one ("Ask instead" is gone). The model loads when you tap the search field, so the first ask keeps its mood words. Foursquare gets 5 seconds and one retry before the places come back without facts. "Checking which places fit your ask…" shows while the AI judge reads, without the weak-signal line. The food you asked for ("bbq") earns 20 points |
 | Nov 23 | Place Detail says **In Your Trip** (with a checkmark) for a place that's already the trip's start, a stop, or its destination, instead of Add to Trip. Tapping it opens the planner |
+| Nov 24 | Ask search reads times in hours: "within half an hour" is a 30-minute detour limit and "coffee in an hour" is 60 ("in the next hour" is still ignored, like "in the next 20 minutes"). Other spellings of BBQ match: asking for "bbq" boosts "Bar-B-Q", "Barbecue", and "Barbeque" places with no Foursquare facts, and Favorites and Avoid match them too |
 
 ### Known limitations
 
@@ -91,10 +92,10 @@ Both change the live project, so tell the team first.
 **Search and ranking**
 
 - **Short typed searches don't use your preferences.** 1–2 words ("Starbucks", "cheap tacos") keep MapKit's order on purpose. Chips, asks, and typed sentences of 3+ words (which run as asks with Apple Intelligence) do.
-- **An asked-for food only counts when the words match.** "bbq" boosts "Hursey's Bar-B-Q" because Foursquare calls it a "BBQ Joint". A BBQ place with no Foursquare facts and no "BBQ" in its name gets no boost: "Bar-B-Q" doesn't match "bbq".
+- **Plurals don't match.** Asking for "tacos" gives no points to a "Taco Restaurant", and "burgers" none to a "Burger Joint". `AskService` has a plural rule for mood words; sharing it with `RankingService.matches` would fix this, but it changes every match, so it waits until after the demo. Only BBQ has its other spellings listed.
 - **Ask search needs Apple Intelligence** (iPhone 15 Pro or newer, iOS 26+, turned on). Without it, every Ask feature is hidden and the search bar says "Search Maps".
 - **Most chip reason lines are empty.** A chip's reason comes only from Favorites and thumbs; with neither, the card shows the address.
-- **Some ask wording isn't read.** "In the next 20 minutes" is ignored on purpose (it's about when, not how far off), times in hours ("half an hour") aren't read, and asks are English only.
+- **Some ask wording isn't read.** "In the next 20 minutes" (or "the next hour") is ignored on purpose (it's about when, not how far off), "a quarter of an hour" isn't read, and asks are English only.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
 - **A chip with no trip searches only the visible map.** Zoomed in where there's no café, Coffee finds nothing; zoom out and tap it again. Typed searches can still reach past the map.
@@ -354,7 +355,7 @@ A place is never shown when it's more minutes off the route than the max detour,
 
 The total is kept between 0 and 100; only the order matters.
 
-**Matching words:** a whole word or phrase in the place's name or one of its Foursquare categories, ignoring case, accents, and punctuation. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". Plurals don't match. **Chains:** the name before " – " or " - ".
+**Matching words:** a whole word or phrase in the place's name or one of its Foursquare categories, ignoring case, accents, and punctuation. "Thai" matches "Thai Restaurant" but not "Thailand Tires", and "chick fil a" matches "Chick-fil-A – Eastgate". A short list of other spellings counts too (`RankingService.sameFood`: "bbq" matches "Bar-B-Q", "Barbecue", and "Barbeque"). Plurals don't match. **Chains:** the name before " – " or " - ".
 
 ### 3. Ordered
 
@@ -377,7 +378,7 @@ The card's line is the AI judge's reason when it says a place fits and the reaso
 **How an ask runs.**
 
 1. `AskService` turns the words into a `SearchIntent`. The on-device model (`FoundationModels`, greedy sampling so the same ask gives the same answer) picks the category and up to 4 mood words. A mood word is kept only if one of its real words is in the ask: the model tends to add "good" or "cozy" on its own.
-2. `AskParser` always sets the **map search** (a dish like "tacos", or the category's search like "restaurant"), the **must-haves** (drive-thru, open now), and the **detour limit** ("under 10 min", "ten minutes"). In the app, the model's own map words ("dinner group", "tacos cheap") found nothing or the wrong places, so they're used only when there's no category. "Near me", "nearby", or "around here" searches about 5 miles around you, even during a trip. If the model fails or takes over 8 seconds, the rules pick the category too.
+2. `AskParser` always sets the **map search** (a dish like "tacos", or the category's search like "restaurant"), the **must-haves** (drive-thru, open now), and the **detour limit** ("under 10 min", "ten minutes", "half an hour"). In the app, the model's own map words ("dinner group", "tacos cheap") found nothing or the wrong places, so they're used only when there's no category. "Near me", "nearby", or "around here" searches about 5 miles around you, even during a trip. If the model fails or takes over 8 seconds, the rules pick the category too.
 3. `SearchPipeline` runs it as a ranked search, like a chip.
 4. `ModelVibeJudge` reads the 10 finalists while their drive times load (10 seconds at most), only when the ask has mood words. For each, it says yes, maybe, or no with a short reason. Near you there are no drive times, so the places found show under "Checking which places fit your ask…" while it reads.
 5. `RankingService` adds the Fit part, and the card shows the reason on a yes.

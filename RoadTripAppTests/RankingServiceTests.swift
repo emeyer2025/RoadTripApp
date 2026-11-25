@@ -55,6 +55,17 @@ struct RankingServiceTests {
         #expect(RankingService.words(" – ").isEmpty)
     }
 
+    @Test func otherSpellingsOfAFoodMatch() {
+        for name in ["Hursey's Bar-B-Q", "Barbecue Barn", "Barbeque King", "Bar-B-Que Pit", "Smoky BBQ"] {
+            let texts = [RankingService.words(name)]
+            #expect(RankingService.matches("bbq", in: texts), "\(name)")
+            #expect(RankingService.matches("Barbecue", in: texts), "\(name)")
+        }
+        // Only the whole phrase: "bar" and "q" aren't spellings of bbq.
+        #expect(!RankingService.matches("bbq", in: [RankingService.words("Bar Louie")]))
+        #expect(!RankingService.matches("bbq", in: [RankingService.words("Q Bar")]))
+    }
+
     @Test func chainNameDropsTheLocation() {
         #expect(RankingService.chainName("Chick-fil-A – Eastgate") == "chick fil a")
         #expect(RankingService.chainName("Shell - East Franklin") == "shell")
@@ -257,6 +268,28 @@ struct RankingServiceTests {
         #expect(isClose(ranked.first?.score, 22.8 + 2.5 + RankingService.Points.asked))   // 45.3
         #expect(ranked.first?.parts.contains(ScorePart(kind: .asked, points: RankingService.Points.asked, detail: "bbq")) == true)
         #expect(ranked.dropFirst().allSatisfy { points($0, .asked) == 0 })
+    }
+
+    // No Foursquare facts, so only the name can match.
+    @Test func anotherSpellingInTheNameEarnsAskedPoints() {
+        let ranked = rank([candidate("Hursey's Bar-B-Q", hasFacts: false), candidate("Barbeque King", hasFacts: false),
+                           candidate("Bar Louie", hasFacts: false)],
+                          alongRoute(query: "bbq"))
+        #expect(ranked.map { points($0, .asked) } == [RankingService.Points.asked, RankingService.Points.asked, 0])
+        #expect(ranked.first?.parts.contains { $0.kind == .asked && $0.detail == "bbq" } == true)   // what you typed
+    }
+
+    @Test func barbecueFindsABBQJoint() {
+        let place = rank([candidate("Smoky Pig", categories: ["BBQ Joint"])], alongRoute(query: "barbecue")).first
+        #expect(points(place, .asked) == RankingService.Points.asked)
+    }
+
+    @Test func favoritesAndAvoidUseOtherSpellingsToo() {
+        let liked = rank([candidate("Hursey's Bar-B-Q", hasFacts: false)], settings: UserSettings(favorites: ["BBQ"])).first
+        #expect(points(liked, .taste) == RankingService.Points.favorite)
+        let avoided = rank([candidate("Barbecue Barn", hasFacts: false), candidate("Mama Dip's")],
+                           settings: UserSettings(avoid: ["bbq"]))
+        #expect(avoided.map(\.id) == ["Mama Dip's"])
     }
 
     @Test func aChipEarnsNoAskedPoints() {
