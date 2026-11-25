@@ -83,6 +83,7 @@ Both change the live project, so tell the team first.
 | Nov 24 | The full test suite passes on the iPhone Duo simulator. The two tests that failed on every full run were not flaky timers: run together, the 21 model asks stalled the test process for 8 seconds until every one timed out, so `AskModelTests` now asks one at a time like the app. The first ask after launch can also fail while the model's safety check loads, so `AskService` now tries a failed ask once more (not a guardrail or a refusal) within the same 8 seconds. The slow-search test holds its answer until after the timeout instead of racing a 1-second sleep |
 | Nov 24 | **Like** and **Dislike** on Place Detail, styled like the trip buttons: either one marks the place visited (tap the chosen one again to clear it, like the Visited list), and a line under them says when and what it does, with Remove. Liked places move up in chips and asks. A dislike now moves that one location to the bottom (with the reason "You disliked it") instead of hiding it, so it still shows when it's the only gas for miles. Visits show in Settings → Visited Places. Settings and the Visited list now say like and dislike instead of using emoji |
 | Nov 24 | Place Detail's Directions button shows the drive time from you, like Apple Maps ("Directions · 12 min"), using Avoid Tolls. Next to Add to Trip on the small screen it shortens to "12 min" with the directions icon, and the label shrinks a little instead of being cut off (plain "Directions" used to show as "Directions…" there). While it loads, if it fails, with location off, or under a minute away, the button just says Directions. It's the drive from you, not the detour shown on the card |
+| Nov 25 | A mic button on the Destination and Starting Point search: say where you're going and the words fill the search field, so suggestions appear while you talk. It stops by itself after a 2-second pause (or 15 seconds), or when you tap it again or close the search. iOS asks for Microphone and Speech Recognition the first time |
 
 ### Known limitations
 
@@ -103,6 +104,7 @@ Both change the live project, so tell the team first.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
 - **A chip with no trip searches only the visible map.** Zoomed in where there's no café, Coffee finds nothing; zoom out and tap it again. Typed searches can still reach past the map.
+- **Voice search is only on the Destination and Starting Point search,** not the main search bar, and it listens in the phone's language. iOS decides whether it runs on the phone or on Apple's servers, so it may need a connection. In the iPhone Duo simulator, iOS's speech model fails to load and the mic only says "Didn't catch that", so it has to be tried on a real phone.
 
 **Trips**
 

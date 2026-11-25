@@ -29,6 +29,7 @@ final class DestinationSearchViewModel {
     private let region: MKCoordinateRegion?
     private let completer = SearchCompleter()
     private let placeSearch = PlaceSearchService()
+    let speech = SpeechRecognizer()
 
     // Suggestions favor this area, usually the visible map.
     init(region: MKCoordinateRegion?) {
@@ -41,6 +42,20 @@ final class DestinationSearchViewModel {
 
     var suggestionsDidFail: Bool {
         completer.didFail
+    }
+
+    // Mic button: start listening, or stop if already listening.
+    func toggleListening() async {
+        if speech.isListening {
+            speech.stop()
+        } else {
+            await speech.start { [weak self] text in self?.heard(text) }
+        }
+    }
+
+    // Spoken words go in the search field, so suggestions fill in while the user talks.
+    func heard(_ text: String) {
+        query = text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // Turns a suggestion into a place. If several match, fills `choices` and returns nil.

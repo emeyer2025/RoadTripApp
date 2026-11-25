@@ -342,6 +342,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RoadTrip;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTrip uses your location to find stops along your route.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RoadTrip uses the microphone so you can say where you want to go.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "RoadTrip turns what you say into a destination search.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -372,6 +374,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = RoadTrip;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "RoadTrip uses your location to find stops along your route.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "RoadTrip uses the microphone so you can say where you want to go.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "RoadTrip turns what you say into a destination search.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

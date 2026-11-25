@@ -36,6 +36,15 @@ struct DestinationSearchView: View {
                 }
             }
 
+            if viewModel.speech.isListening {
+                Label("Listening…", systemImage: "waveform")
+                    .foregroundStyle(.red)
+                    .symbolEffect(.variableColor.iterative)
+            } else if let message = viewModel.speech.errorMessage {
+                Label(message, systemImage: "mic.slash")
+                    .foregroundStyle(.secondary)
+            }
+
             if let message = viewModel.errorMessage {
                 if let failed = viewModel.failed {
                     RetryRow(message: message) { choose(failed) }
@@ -79,7 +88,17 @@ struct DestinationSearchView: View {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
             }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await viewModel.toggleListening() }
+                } label: {
+                    Image(systemName: viewModel.speech.isListening ? "mic.fill" : "mic")
+                        .foregroundStyle(viewModel.speech.isListening ? .red : .accentColor)
+                }
+                .accessibilityLabel(viewModel.speech.isListening ? "Stop Listening" : "Search by Voice")
+            }
         }
+        .onDisappear { viewModel.speech.stop() }
     }
 
     private func choose(_ suggestion: MKLocalSearchCompletion) {
