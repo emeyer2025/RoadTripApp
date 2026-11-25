@@ -40,13 +40,13 @@ struct VisitedPlacesView: View {
                         Button {
                             feedback.toggleLiked(true, for: visit.place)
                         } label: {
-                            Label(visit.liked == true ? "Clear" : "Thumbs Up", systemImage: "hand.thumbsup")
+                            Label(visit.liked == true ? "Clear" : "Like", systemImage: "hand.thumbsup")
                         }
                         .tint(.green)
                         Button {
                             feedback.toggleLiked(false, for: visit.place)
                         } label: {
-                            Label(visit.liked == false ? "Clear" : "Thumbs Down", systemImage: "hand.thumbsdown")
+                            Label(visit.liked == false ? "Clear" : "Dislike", systemImage: "hand.thumbsdown")
                         }
                         .tint(.orange)
                     }
@@ -62,7 +62,7 @@ struct VisitedPlacesView: View {
             } footer: {
                 // Deleting a 👎 visit brings that place back into results, so say so.
                 if !visits.isEmpty {
-                    Text("Deleting a visit also removes its 👍 or 👎.")
+                    Text("Deleting a visit also removes its like or dislike.")
                 }
             }
         }
@@ -108,28 +108,6 @@ private struct VisitRow: View {
 }
 
 #if DEBUG
-// Stands in for Supabase so each preview shows one state.
-private struct VisitedPreviewBackend: FeedbackBackend {
-    var rows: [PlaceFeedback] = []
-    var fails = false
-    var hangs = false
-
-    func fetch() async throws -> [PlaceFeedback] {
-        if hangs { try await Task.sleep(for: .seconds(3600)) }
-        if fails { throw URLError(.notConnectedToInternet) }
-        return rows
-    }
-    func record(_ place: Place, liked: Bool?, visitedAt: Date) async throws {}
-    func remove(id: Place.ID) async throws {}
-}
-
-@MainActor
-private func previewStore(_ backend: VisitedPreviewBackend) -> FeedbackStore {
-    // A fresh folder so the preview never reads or writes the app's real file.
-    FeedbackStore(repository: backend,
-                  directory: FileManager.default.temporaryDirectory.appending(path: "VisitedPreview-\(UUID())"))
-}
-
 private let previewVisits: [PlaceFeedback] = PlaceFeedback.samples.enumerated().map { index, visit in
     var visit = visit
     visit.visitedAt = .now.addingTimeInterval(Double(index) * -4 * 86_400)
@@ -139,7 +117,7 @@ private let previewVisits: [PlaceFeedback] = PlaceFeedback.samples.enumerated().
 // The preview store goes inside .previewEnvironment(), because the environment value
 // closest to the view wins; outside, the default store would replace it.
 #Preview("Visits") {
-    @Previewable @State var feedback = previewStore(VisitedPreviewBackend(rows: previewVisits))
+    @Previewable @State var feedback = FeedbackStore.preview(PreviewFeedbackBackend(rows: previewVisits))
     NavigationStack { VisitedPlacesView() }
         .environment(feedback)
         .previewEnvironment()
@@ -147,7 +125,7 @@ private let previewVisits: [PlaceFeedback] = PlaceFeedback.samples.enumerated().
 }
 
 #Preview("Loading") {
-    @Previewable @State var feedback = previewStore(VisitedPreviewBackend(hangs: true))
+    @Previewable @State var feedback = FeedbackStore.preview(PreviewFeedbackBackend(hangs: true))
     NavigationStack { VisitedPlacesView() }
         .environment(feedback)
         .previewEnvironment()
@@ -155,7 +133,7 @@ private let previewVisits: [PlaceFeedback] = PlaceFeedback.samples.enumerated().
 }
 
 #Preview("Empty") {
-    @Previewable @State var feedback = previewStore(VisitedPreviewBackend())
+    @Previewable @State var feedback = FeedbackStore.preview(PreviewFeedbackBackend())
     NavigationStack { VisitedPlacesView() }
         .environment(feedback)
         .previewEnvironment()
@@ -163,7 +141,7 @@ private let previewVisits: [PlaceFeedback] = PlaceFeedback.samples.enumerated().
 }
 
 #Preview("Error") {
-    @Previewable @State var feedback = previewStore(VisitedPreviewBackend(fails: true))
+    @Previewable @State var feedback = FeedbackStore.preview(PreviewFeedbackBackend(fails: true))
     NavigationStack { VisitedPlacesView() }
         .environment(feedback)
         .previewEnvironment()

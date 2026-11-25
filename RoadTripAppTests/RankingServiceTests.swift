@@ -110,11 +110,23 @@ struct RankingServiceTests {
         #expect(ranked.map(\.id) == ["Starbucks – Franklin St"])   // still avoids what you didn't ask for
     }
 
-    @Test func aThumbsDownRemovesOnlyThatPlace() {
-        let disliked = candidate("Waffle Stop – Exit 12")
-        let ranked = rank([disliked, candidate("Waffle Stop – Exit 40")],
+    // A dislike pushes the place down instead of removing it, so a disliked gas station still shows
+    // when it's the only one. Even a 10/10 place right on the road goes after a weak one.
+    @Test func aDislikeMovesOnlyThatPlaceToTheBottom() {
+        let disliked = candidate("Waffle Stop – Exit 12", detour: 0, rating: 10)
+        let ranked = rank([disliked, candidate("Waffle Stop – Exit 40", detour: 10), candidate("Joe's", detour: 9)],
                           feedback: [PlaceFeedback(place: disliked.place, liked: false)])
-        #expect(ranked.map(\.id) == ["Waffle Stop – Exit 40"])
+        #expect(ranked.map(\.id) == ["Joe's", "Waffle Stop – Exit 40", "Waffle Stop – Exit 12"])
+        #expect(ranked.last?.isDisliked == true)
+        #expect(isClose(points(ranked.last, .history), RankingService.Points.disliked))
+        #expect(points(ranked[1], .history) == 0)   // another location of the chain isn't touched
+        #expect(ranked.last?.reason == "You disliked it")
+    }
+
+    @Test func aDislikedPlaceStillShowsWhenItsTheOnlyOne() {
+        let only = candidate("Sheetz – Exit 50")
+        let ranked = rank([only], feedback: [PlaceFeedback(place: only.place, liked: false)])
+        #expect(ranked.map(\.id) == ["Sheetz – Exit 50"])
     }
 
     // MARK: Rule 2: points
@@ -250,7 +262,7 @@ struct RankingServiceTests {
         // Chick-fil-A: 9.1 (27.3) + 4 min (15) + thumbs up (15) = 57.3
         // Time-Out: 8.6 (25.8) + 2 min (20) = 45.8, visited without thumbs
         // Shell: no rating (15) + 3 min (17.5) = 32.5
-        // Starbucks: closed now and a thumbs down, so removed
+        // Starbucks: closed now, so removed (a thumbs down alone would only move it last)
         let ranked = rank(Recommendation.samples, feedback: PlaceFeedback.samples)
         #expect(ranked.map(\.recommendation.place.name) == ["Chick-fil-A – Eastgate", "Time-Out", "Shell – East Franklin"])
         #expect(ranked.map { ($0.score * 10).rounded() / 10 } == [57.3, 45.8, 32.5])

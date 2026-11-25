@@ -81,6 +81,7 @@ Both change the live project, so tell the team first.
 | Nov 24 | Removed Xcode's template UI tests (`RoadTripAppUITests`): they only launched the app, checked nothing, and took over a minute of every test run |
 | Nov 24 | Ask search reads times in hours: "within half an hour" is a 30-minute detour limit and "coffee in an hour" is 60 ("in the next hour" is still ignored, like "in the next 20 minutes"). Other spellings of BBQ match: asking for "bbq" boosts "Bar-B-Q", "Barbecue", and "Barbeque" places with no Foursquare facts, and Favorites and Avoid match them too |
 | Nov 24 | The full test suite passes on the iPhone Duo simulator. The two tests that failed on every full run were not flaky timers: run together, the 21 model asks stalled the test process for 8 seconds until every one timed out, so `AskModelTests` now asks one at a time like the app. The first ask after launch can also fail while the model's safety check loads, so `AskService` now tries a failed ask once more (not a guardrail or a refusal) within the same 8 seconds. The slow-search test holds its answer until after the timeout instead of racing a 1-second sleep |
+| Nov 24 | **Like** and **Dislike** on Place Detail, styled like the trip buttons: either one marks the place visited (tap the chosen one again to clear it, like the Visited list), and a line under them says when and what it does, with Remove. Liked places move up in chips and asks. A dislike now moves that one location to the bottom (with the reason "You disliked it") instead of hiding it, so it still shows when it's the only gas for miles. Visits show in Settings → Visited Places. Settings and the Visited list now say like and dislike instead of using emoji |
 
 ### Known limitations
 
@@ -101,7 +102,6 @@ Both change the live project, so tell the team first.
 - **Places closed now are removed, even if they'd be open when you arrive.** Foursquare sends only "open now", not opening hours.
 - **Search along a trip covers ~60 miles,** from your location or the trip's start. A whole long route at once would go over MapKit's rate limit.
 - **A chip with no trip searches only the visible map.** Zoomed in where there's no café, Coffee finds nothing; zoom out and tap it again. Typed searches can still reach past the map.
-- **Places can't be marked visited yet.** The Visited list can rate and delete visits, but the Been here? control on Place Detail isn't built, so nothing adds one.
 
 **Trips**
 
@@ -118,7 +118,6 @@ Both change the live project, so tell the team first.
 ### Next up
 
 - Verify the Apple Maps handoff on the demo phone with 0, 1, and 3 intermediate stops, including Avoid Tolls
-- A "Been here? 👍 👎" control on Place Detail, using `FeedbackStore` (`toggleLiked` for the thumbs, so re-tapping clears it like the Visited list)
 - Try Ask search on a real Apple Intelligence phone (the simulator took about 1 s to read an ask, and 3–9 s for the whole search)
 - Drive time on the place screen's Directions button
 - Trip summary before you leave
@@ -187,12 +186,12 @@ Each has a `#Preview`. Check here before building a row, badge, or card, and tel
 | **Map Home** | The root, like Apple Maps: a full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open it. |
 | **Search Home** | The sheet's first screen: search bar, category chips, Try asking, Plan a Trip, saved places, and the profile button for Settings. |
 | **Search Results** | Results as `RecommendationCard`s. With a route, searches along it; otherwise the visible map. |
-| **Place Detail** | Address, phone, website, Save, and Directions or Add to Trip (both open the Trip Planner). |
+| **Place Detail** | Address, phone, website, Save, Directions or Add to Trip (both open the Trip Planner), and Like or Dislike, which marks a visit. |
 | **Trip Planner** | One list: the start, stops, and final destination. Reorder anything, delete down to two rows. Per-leg and total drive time. |
 | **Destination Search** | Search-as-you-type for a destination or, with Current Location first, the start. |
 | **Saved Places** | A section in Search Home, pinned first. Tap to open, swipe to remove. |
 | **Settings** | Visited Places, Favorites, Avoid, default max detour, and avoid tolls. |
-| **Visited Places** | Pushed from Settings. Visits newest first with the date and thumbs. Tap to close Settings and show the place; swipe right for 👍 or 👎 (again to clear), left to delete. |
+| **Visited Places** | Pushed from Settings. Visits newest first with the date and thumbs. Tap to close Settings and show the place; swipe right to Like or Dislike (again to clear), left to delete. |
 | **Onboarding** | One welcome screen on first launch; its Continue opens the iOS location prompt. |
 
 ```
@@ -323,6 +322,7 @@ Users can read and change only their own rows in every table except `places`.
 | Saved Places | Supabase + copy on the phone | The phone's copy right away | Offline copy with a Retry row |
 | Visited Places | Supabase + copy on the phone | The phone's copy right away; skeleton rows if it's empty | Offline copy with a Retry row; pull to refresh |
 | Save / Remove | Supabase + copy on the phone | Changes on screen right away | Offline: synced later. Refused: undone, with a message |
+| Like / Dislike (Place Detail) | Supabase + copy on the phone | Changes on screen right away; a small spinner in the header while visits load | Retry row above the buttons. Offline: synced later. Refused: undone, with a message |
 | Settings | Supabase + copy on the phone | "Loading settings…" on first load only | Offline copy, or a full-screen Try Again |
 | Place Detail | Passed in from search | Nothing to load | Nothing to fail |
 
@@ -341,7 +341,7 @@ Empty states are covered too ("No saved places yet", "No results"). Errors use p
 
 ### 1. Removed
 
-A place is never shown when it's more minutes off the route than the max detour, the data says it lacks a must-have, it's closed now, it matches an Avoid word (unless that word is in what you asked for), or you gave it a thumbs down (other locations of the chain still show).
+A place is never shown when it's more minutes off the route than the max detour, the data says it lacks a must-have, it's closed now, or it matches an Avoid word (unless that word is in what you asked for). A dislike doesn't remove a place: see Ordered.
 
 ### 2. Scored
 
@@ -351,7 +351,7 @@ A place is never shown when it's more minutes off the route than the max detour,
 | Detour | 0–25 | 0 minutes gets 25, the max detour gets 0. No route, no detour part. |
 | Asked for | 0 or 20 | +20 when the food you asked for ("bbq", "tacos") is in the place's name or Foursquare categories. Not for chips, or asks whose search is just the category ("restaurant"), since every result matches. Not in the reason line: the summary already says it. |
 | Taste | 0–20 | +10 for a matching Favorite, +10 for a matching word from the request. |
-| History | 0–15 | +15 for a thumbs up here, +5 for one at another location of the chain. |
+| History | −30 to +15 | +15 for a like here, +5 for one at another location of the chain, −30 for a dislike here (other locations aren't touched). |
 | Fit | −15 to +15 | Asks with mood words only: the AI judge says yes (+15), maybe (0), or no (−15). |
 | Unconfirmed must-have | −10 each | The data can't say yes or no, so the place drops lower. |
 
@@ -361,7 +361,7 @@ The total is kept between 0 and 100; only the order matters.
 
 ### 3. Ordered
 
-Highest score first. Ties go to the place fewer miles ahead, then (near you) the one nearest the middle of the map, then the place ID, so the order never changes between runs.
+Places you disliked go last, whatever their score, so one bad visit doesn't hide the only gas station on a stretch of road. Then highest score first. Ties go to the place fewer miles ahead, then (near you) the one nearest the middle of the map, then the place ID, so the order never changes between runs.
 
 ### Two rounds of ranking
 
@@ -369,7 +369,7 @@ MapKit allows only about 10 drive-time requests per search, so `SearchPipeline` 
 
 ### Reason line
 
-The card's line is the AI judge's reason when it says a place fits and the reason passed the checks ([Ask search](#ask-search)). Otherwise it joins the two taste and history parts that earned the most ("Matches BBQ · you liked another location"). With neither, there's no reason and the card shows the address. Rating and detour never appear in it.
+The card's line is the AI judge's reason when it says a place fits and the reason passed the checks ([Ask search](#ask-search)). A place you disliked says "You disliked it", so it's clear why it's last. Otherwise it joins the two taste and history parts that earned the most ("Matches BBQ · you liked another location"). With neither, there's no reason and the card shows the address. Rating and detour never appear in it.
 
 **Tuning:** every number is in `RankingService.Points`. Change one and run the tests; `samplesRankAsExpected` shows which expectations moved.
 

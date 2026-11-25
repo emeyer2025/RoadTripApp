@@ -6,8 +6,8 @@
 import Foundation
 import Observation
 
-// Places the user went to, with an optional thumbs up or down. Place Detail's "Been here?" control
-// and the Visited list change it; ranking reads it.
+// Places the user went to, with an optional thumbs up or down. Place Detail's Like and Dislike
+// buttons and the Visited list change it; ranking reads it.
 //
 // Works with no signal: a SyncedList keeps the phone's copy and the changes waiting to sync.
 // Reading `visits` here reads the list's `items`, so SwiftUI still sees every change.
@@ -67,7 +67,7 @@ final class FeedbackStore {
     }
 
     // A thumbs button: tapping the thumb that's already set clears it. The Visited list's swipe
-    // and Place Detail's Been here? control both use this, so they behave the same.
+    // and Place Detail's Like and Dislike buttons both use this, so they behave the same.
     func toggleLiked(_ liked: Bool, for place: Place) {
         setLiked(feedback(for: place.id)?.liked == liked ? nil : liked, for: place)
     }
