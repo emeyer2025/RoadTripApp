@@ -37,13 +37,16 @@ final class MapHomeViewModel {
         didSet {
             // Back at the sheet's first screen: clear the search and its pins, like Apple Maps.
             guard path.isEmpty else { return }
-            let wasSearching = oldValue.contains(.results)
             clearSearch()
-            // The results moved the map off the route, so Back brings the trip into view again.
-            // Not after a pin's details: then the map is where you moved it yourself.
-            if wasSearching, tripSession.isRouteCurrent { frameRoute(tripSession.legs) }
+            // The app moved the map off the route, so Back brings the trip into view again.
+            // Not after a pin tap: then the map is where you moved it yourself.
+            if movedMapOffRoute, tripSession.isRouteCurrent { frameRoute(tripSession.legs) }
+            movedMapOffRoute = false
         }
     }
+
+    // Set when the app frames places (results, or a saved or visited place) instead of the route.
+    private var movedMapOffRoute = false
 
     private var searchTask: Task<Void, Never>?
     private var repeatLastSearch: (() -> Void)?
@@ -356,8 +359,11 @@ final class MapHomeViewModel {
             ?? savedPlaces.places.first { $0.id == id }?.place
     }
 
+    // Every move to places goes through here, so the path's didSet knows to bring the route back.
     private func frame(_ places: [Place]) {
-        frame(mapRect(around: places))
+        let rect = mapRect(around: places)
+        if !rect.isNull { movedMapOffRoute = true }
+        frame(rect)
     }
 
     private func mapRect(around places: [Place]) -> MKMapRect {
