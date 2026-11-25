@@ -964,21 +964,61 @@ struct MapHomeTripTests {
         #expect(model.cameraPosition.followsUserLocation)
     }
 
-    // Results move the map off the route; Back brings it into view. A pin's details don't move the map.
-    @Test func backFromResultsFramesTheRouteAgain() async {
+    // A place the app framed (saved, visited, or results) moves the map off the route; Back brings
+    // the route into view. The results go through the same frame(_:) as show(_:), but need MapKit.
+    @Test func backFromAPlaceTheAppFramedShowsTheRouteAgain() async {
+        let model = mapHome(await linedTrip())
+
+        model.path = [.results]
+        model.path = []
+        #expect(model.cameraPosition.followsUserLocation)   // Back before results: the map never moved
+
+        model.show(raleigh)
+        #expect(model.cameraPosition.rect?.contains(MKMapPoint(wilmington.coordinate)) == false)
+        model.path = []
+        expectRouteFramed(model)
+    }
+
+    // A pin you tapped: the map is where you put it, so Back leaves it there.
+    @Test func backFromATappedPinLeavesTheMap() async {
+        let savedPlaces = SavedPlacesStore(repository: FakeSavedPlacesBackend(), directory: emptyFolder())
+        savedPlaces.save(raleigh)
+        let model = mapHome(await linedTrip(), savedPlaces: savedPlaces)
+
+        model.mapSelection = raleigh.id
+        #expect(model.path == [.place(raleigh)])
+        model.path = []
+        #expect(model.cameraPosition.followsUserLocation)
+
+        // A pin tapped after the app framed a place: the app moved the map first, so Back still reframes.
+        model.show(sheetz)
+        model.mapSelection = raleigh.id
+        model.path = []
+        expectRouteFramed(model)
+    }
+
+    // No trip, no route to bring back: Back leaves the map on the place.
+    @Test func backWithNoTripLeavesTheMap() {
+        let model = mapHome(session())
+        model.show(raleigh)
+        let shown = model.cameraPosition.rect
+        model.path = []
+        let numbers = { (rect: MKMapRect?) in rect.map { [$0.minX, $0.minY, $0.width, $0.height] } }
+        #expect(shown != nil)
+        #expect(numbers(model.cameraPosition.rect) == numbers(shown))
+    }
+
+    // Home to Wilmington, with a real line so framing has something to fit.
+    private func linedTrip() async -> TripSession {
         let session = TripSession(locationManager: LocationManager(), directory: emptyFolder(), routeDelay: .zero,
                                   routeLeg: { from, to, _ in LinedRoute(from: from, to: to) })
         session.setStart(.place(home))
         session.add(wilmington)
         await session.routeUpdateFinished()
-        let model = mapHome(session)
+        return session
+    }
 
-        model.path = [.place(raleigh)]
-        model.path = []
-        #expect(model.cameraPosition.followsUserLocation)   // left where it was
-
-        model.path = [.results]
-        model.path = []
+    private func expectRouteFramed(_ model: MapHomeViewModel) {
         let framed = model.cameraPosition.rect
         #expect(framed?.contains(MKMapPoint(home.coordinate)) == true)
         #expect(framed?.contains(MKMapPoint(wilmington.coordinate)) == true)
