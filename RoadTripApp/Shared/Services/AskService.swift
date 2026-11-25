@@ -20,12 +20,14 @@ struct AskService {
     var timeout: Duration = .seconds(8)
 
     func intent(for text: String, scope: SearchScope) async -> SearchIntent {
-        var answer: AskAnswer?
-        if usesModel, #available(iOS 26, *) {
-            // Any failure (timeout, guardrail, model still downloading) falls back to the rules.
-            answer = try? await withTimeout(timeout) { try await Self.retryingOnce { try await Self.read(text) } }
-        }
-        return Self.intent(for: text, answer: answer, scope: scope)
+        Self.intent(for: text, answer: await modelAnswer(for: text), scope: scope)
+    }
+
+    // The model's reading of the ask, or nil without it. Any failure (timeout, guardrail, model still
+    // downloading) is nil, and the rules do it all. Separate so tests can tell the model really answered.
+    func modelAnswer(for text: String) async -> AskAnswer? {
+        guard usesModel, #available(iOS 26, *) else { return nil }
+        return try? await withTimeout(timeout) { try await Self.retryingOnce { try await Self.read(text) } }
     }
 
     // The first ask after launch can fail while the model's safety check is still loading
