@@ -23,9 +23,31 @@ struct AskService {
         var answer: AskAnswer?
         if usesModel, #available(iOS 26, *) {
             // Any failure (timeout, guardrail, model still downloading) falls back to the rules.
-            answer = try? await withTimeout(timeout) { try await Self.read(text) }
+            answer = try? await withTimeout(timeout) { try await Self.retryingOnce { try await Self.read(text) } }
         }
         return Self.intent(for: text, answer: answer, scope: scope)
+    }
+
+    // The first ask after launch can fail while the model's safety check is still loading
+    // (SensitiveContentAnalysisML error 15); the next one works. A guardrail or a refusal won't change,
+    // so those aren't tried again. Both tries share the same time limit.
+    static func retryingOnce<T>(_ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch {
+            guard !Task.isCancelled, isWorthRetrying(error) else { throw error }
+            return try await work()
+        }
+    }
+
+    static func isWorthRetrying(_ error: Error) -> Bool {
+        if #available(iOS 26, *), let generation = error as? LanguageModelSession.GenerationError {
+            switch generation {
+            case .guardrailViolation, .refusal: return false
+            default: return true
+            }
+        }
+        return !(error is CancellationError)
     }
 
     // The model's answer (or none) plus the rules. Separate from the model call so it can be tested.

@@ -60,19 +60,26 @@ struct SearchLoadingTests {
     @Test func slowSearchSaysSoThenTimesOut() async throws {
         let search = quickSearch()
         search.timeoutAfter = .milliseconds(300)
+        // The answer waits until the test lets it go, so it always comes after the timeout. A fixed
+        // one-second answer could beat the timeout when the test run stalled.
+        let (answerHeld, letAnswerGo) = AsyncStream<Void>.makeStream()
+        defer { letAnswerGo.finish() }
         let load = Task {
             await search.load(titled: "Gas") { _, _ in
-                try await Task.sleep(for: .seconds(1))
+                for await _ in answerHeld {}
                 return Recommendation.samples
             }
         }
-        #expect(try await eventually { search.isSlow })
+        // Long limits: a busy run can pause this test for seconds, and the wait must not give up
+        // in the same pause that delays the screen's change.
+        #expect(try await eventually(within: .seconds(10)) { search.isSlow })
         guard case .loading = search.phase else { Issue.record("timed out before saying it was slow"); return }
 
-        #expect(try await eventually { if case .failed = search.phase { true } else { false } })
+        #expect(try await eventually(within: .seconds(10)) { if case .failed = search.phase { true } else { false } })
         #expect(!search.isSlow)
 
         // The answer arriving after the timeout must not bring the screen back.
+        letAnswerGo.finish()
         _ = await load.value
         guard case .failed = search.phase else { Issue.record("late result replaced the timeout"); return }
     }
