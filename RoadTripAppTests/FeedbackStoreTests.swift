@@ -170,6 +170,20 @@ struct FeedbackStoreTests {
         #expect(store.feedback(for: "Sheetz") != nil)   // still visited
     }
 
+    // Place Detail's flow: Dislike on a new place, then Remove.
+    @Test func removingAThumbedVisitSendsBothInOrder() async {
+        let server = FakeFeedbackBackend()
+        let store = FeedbackStore(repository: server, directory: emptyFolder())
+        store.toggleLiked(false, for: place("Sheetz"))
+        #expect(store.feedback(for: "Sheetz")?.liked == false)
+        store.remove("Sheetz")
+        #expect(store.feedback(for: "Sheetz") == nil)
+
+        await store.load()
+        #expect(server.received == ["visit Sheetz down", "remove Sheetz"])
+        #expect(server.rows.isEmpty)
+    }
+
     @Test func visitingAgainMovesItFirstAndKeepsTheThumbs() async {
         let server = FakeFeedbackBackend()
         server.rows = [

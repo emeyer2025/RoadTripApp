@@ -8,7 +8,7 @@
 import MapKit
 import SwiftUI
 
-// Full info for one place, with actions to get directions, add it to the trip, or save it.
+// Full info for one place, with actions to get directions, add it to the trip, save it, or like or dislike it.
 struct PlaceDetailView: View {
     let recommendation: Recommendation
     var mustHaves: [MustHave] = []   // what the search asked for, when this place came from one
@@ -25,6 +25,8 @@ struct PlaceDetailView: View {
             RecommendationCard(recommendation: recommendation, mustHaves: mustHaves)
 
             tripButtons
+
+            PlaceRatingSection(place: place)
 
             if place.phoneNumber != nil || place.website != nil {
                 Section {

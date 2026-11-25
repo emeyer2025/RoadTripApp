@@ -123,8 +123,7 @@ struct SearchPipelineTests {
         let timer = FakeDriveTimer()
         let found = try await pipeline(FakeSource(places), timer)
             .recommendations(for: food(mustHaves: [.driveThru]),
-                             rankedWith: inputs(UserSettings(avoid: ["taco"]),
-                                                feedback: [PlaceFeedback(place: places[0].place, liked: false)]),
+                             rankedWith: inputs(UserSettings(avoid: ["taco", "waffle"])),
                              route: route, from: nil)
         #expect(await names(of: timer, in: places) == ["Window"])
         #expect(found.map(\.place.name) == ["Window"])

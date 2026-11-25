@@ -63,13 +63,14 @@ struct SearchRankingTests {
         #expect(search.mustHaves.isEmpty)
     }
 
-    @Test func anAvoidWordOrThumbsDownChangesTheListRightAway() async {
+    // Avoid removes Taco Hut; the dislike moves Smoky Pig to the bottom.
+    @Test func anAvoidWordOrDislikeChangesTheListRightAway() async {
         _ = await search.load(titled: "Food", rankedBy: foodOnTheWay) { _, _ in
-            [result("Burger Barn"), result("Smoky Pig"), result("Taco Hut")]
+            [result("Smoky Pig"), result("Burger Barn"), result("Taco Hut")]
         }
         feedback.setLiked(false, for: result("Smoky Pig").place)
         settings.settings.avoid = ["taco"]
-        #expect(search.results.map(\.id) == ["Burger Barn"])
+        #expect(search.results.map(\.id) == ["Burger Barn", "Smoky Pig"])
         #expect(search.found.count == 3)   // Place Detail still finds them, detour and all
     }
 

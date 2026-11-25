@@ -10,7 +10,7 @@ import Foundation
 struct ScorePart: Equatable {
     enum Kind { case rating, detour, asked, taste, history, fit, timing, unconfirmed }
     let kind: Kind
-    let points: Double     // negative for `unconfirmed`
+    let points: Double     // negative for `unconfirmed`, `fit` no, and a dislike
     let detail: String     // "9.0/10", "6 min", "bbq", "BBQ", "you liked it"
 }
 
@@ -22,10 +22,17 @@ struct RankedPlace: Identifiable {
 
     var id: Place.ID { recommendation.id }
 
+    // You disliked this place. It still shows, last, so it's there when it's the only gas for miles.
+    var isDisliked: Bool {
+        parts.contains { $0.kind == .history && $0.points < 0 }
+    }
+
     // "Matches BBQ · you liked another location": the two taste and history parts that earned the most,
     // for the reason line when the AI judge has none. Rating and detour are left out because the
     // card already shows both, and `asked` because the summary already says what you asked for. Nil when neither scored, so the card shows the address instead.
     var fallbackReason: String? {
+        // Says why it's at the bottom.
+        if isDisliked { return "You disliked it" }
         let reasons = parts.enumerated()
             .filter { [.taste, .history].contains($0.element.kind) && $0.element.points > 0 }
             .sorted { $0.element.points != $1.element.points ? $0.element.points > $1.element.points : $0.offset < $1.offset }
@@ -63,6 +70,7 @@ struct RankingService {
         static let preference = 10.0
         static let likedPlace = 15.0
         static let likedChain = 5.0         // a thumbs up at another location of the same chain
+        static let disliked = -30.0         // also always ranks after places you didn't dislike
         static let fitYes = 15.0            // the AI judge says it fits your mood words
         static let fitNo = -15.0            // says it doesn't: drops lower, never removed
         static let unconfirmed = -10.0      // each must-have the data can't confirm
@@ -100,7 +108,6 @@ struct RankingService {
         if let detour, let maxDetour, detour > maxDetour { return nil }
         if intent.mustHaves.contains(where: { facts?.has($0) == false }) { return nil }
         if facts?.isOpenNow == false { return nil }
-        if visit?.liked == false { return nil }
         // Avoid doesn't apply to what you asked for: avoid "McDonald's", then ask for one, and it still shows.
         if settings.avoid.contains(where: { Self.matches($0, in: texts) && !Self.matches($0, in: query) }) { return nil }
 
@@ -139,6 +146,8 @@ struct RankingService {
 
         if visit?.liked == true {
             parts.append(ScorePart(kind: .history, points: Points.likedPlace, detail: "you liked it"))
+        } else if visit?.liked == false {
+            parts.append(ScorePart(kind: .history, points: Points.disliked, detail: "you disliked it"))
         } else if likedChains.contains(Self.chainName(recommendation.place.name)) {
             parts.append(ScorePart(kind: .history, points: Points.likedChain, detail: "you liked another location"))
         }
@@ -159,10 +168,12 @@ struct RankingService {
         return RankedPlace(recommendation: recommendation, score: min(max(total, 0), 100), parts: parts)
     }
 
-    // Rule 3: higher score first, then nearer up the road, then nearer the middle of the map (a nearby
+    // Rule 3: places you disliked last, since points alone can't promise that once scores bottom out at 0.
+    // Then higher score first, then nearer up the road, then nearer the middle of the map (a nearby
     // search), then place ID, so ties never swap between runs. Before reviews data, every place in a
     // nearby search ties, and ID alone would put them in a meaningless order.
     private static func ranksHigher(_ a: RankedPlace, _ b: RankedPlace, near center: CLLocationCoordinate2D?) -> Bool {
+        if a.isDisliked != b.isDisliked { return b.isDisliked }
         if a.score != b.score { return a.score > b.score }
         let aMiles = a.recommendation.routeFit?.milesAhead ?? .infinity
         let bMiles = b.recommendation.routeFit?.milesAhead ?? .infinity

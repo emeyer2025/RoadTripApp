@@ -87,7 +87,7 @@ final class MapHomeViewModel {
     }
 
     // The search result when there is one, so the detail shows its detour; otherwise just the place.
-    // `found` too, so a place you just gave a thumbs down (and ranking removed) keeps its detour.
+    // `found` too, so a place ranking just removed (it matches a new Avoid word) keeps its detour.
     func recommendation(for place: Place) -> Recommendation {
         search.results.first { $0.id == place.id }
             ?? search.found.first { $0.id == place.id }
@@ -338,7 +338,7 @@ final class MapHomeViewModel {
         searchTask = Task {
             _ = await run(search, route, location)
             guard !Task.isCancelled else { return }
-            // The pins on the map, not everything found: ranking can remove some (closed, thumbs down).
+            // The pins on the map, not everything found: ranking can remove some (closed, Avoid).
             frame(search.results.map(\.place))
         }
     }

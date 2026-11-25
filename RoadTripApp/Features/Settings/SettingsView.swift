@@ -36,7 +36,7 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("👍 moves a place up in chips and asks. 👎 hides it.")
+                Text("Liked places move up in chips and asks. Disliked places move down.")
             }
 
             SettingsWordListSection(title: "Favorites", otherTitle: "Avoid",

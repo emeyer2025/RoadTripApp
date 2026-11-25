@@ -238,7 +238,7 @@ struct SearchPipeline {
             .map { judged($0, judgments) }
     }
 
-    // Which places get a real drive time. Ranked: your rules remove places first (Avoid, thumbs down,
+    // Which places get a real drive time. Ranked: your rules remove places first (Avoid,
     // a missing must-have, closed, a guessed detour over your max), then the best 10 by score with a
     // guessed detour. Not ranked: the 10 nearest the road.
     private func finalists(_ nearby: [Nearby], intent: SearchIntent, inputs: RankingInputs?,
