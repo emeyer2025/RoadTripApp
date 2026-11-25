@@ -82,6 +82,7 @@ Both change the live project, so tell the team first.
 | Nov 24 | Ask search reads times in hours: "within half an hour" is a 30-minute detour limit and "coffee in an hour" is 60 ("in the next hour" is still ignored, like "in the next 20 minutes"). Other spellings of BBQ match: asking for "bbq" boosts "Bar-B-Q", "Barbecue", and "Barbeque" places with no Foursquare facts, and Favorites and Avoid match them too |
 | Nov 24 | The full test suite passes on the iPhone Duo simulator. The two tests that failed on every full run were not flaky timers: run together, the 21 model asks stalled the test process for 8 seconds until every one timed out, so `AskModelTests` now asks one at a time like the app. The first ask after launch can also fail while the model's safety check loads, so `AskService` now tries a failed ask once more (not a guardrail or a refusal) within the same 8 seconds. The slow-search test holds its answer until after the timeout instead of racing a 1-second sleep |
 | Nov 24 | **Like** and **Dislike** on Place Detail, styled like the trip buttons: either one marks the place visited (tap the chosen one again to clear it, like the Visited list), and a line under them says when and what it does, with Remove. Liked places move up in chips and asks. A dislike now moves that one location to the bottom (with the reason "You disliked it") instead of hiding it, so it still shows when it's the only gas for miles. Visits show in Settings → Visited Places. Settings and the Visited list now say like and dislike instead of using emoji |
+| Nov 24 | Place Detail's Directions button shows the drive time from you, like Apple Maps ("Directions · 12 min"), using Avoid Tolls. Next to Add to Trip on the small screen it shortens to "12 min" with the directions icon, and the label shrinks a little instead of being cut off (plain "Directions" used to show as "Directions…" there). While it loads, if it fails, with location off, or under a minute away, the button just says Directions. It's the drive from you, not the detour shown on the card |
 
 ### Known limitations
 
@@ -119,7 +120,6 @@ Both change the live project, so tell the team first.
 
 - Verify the Apple Maps handoff on the demo phone with 0, 1, and 3 intermediate stops, including Avoid Tolls
 - Try Ask search on a real Apple Intelligence phone (the simulator took about 1 s to read an ask, and 3–9 s for the whole search)
-- Drive time on the place screen's Directions button
 - Trip summary before you leave
 - Sign in with Apple, keeping the same account (email-code sign-in is on hold)
 
@@ -186,7 +186,7 @@ Each has a `#Preview`. Check here before building a row, badge, or card, and tel
 | **Map Home** | The root, like Apple Maps: a full-screen map (you, the route, result pins) under a bottom sheet that can't be dismissed. Tap a pin to open it. |
 | **Search Home** | The sheet's first screen: search bar, category chips, Try asking, Plan a Trip, saved places, and the profile button for Settings. |
 | **Search Results** | Results as `RecommendationCard`s. With a route, searches along it; otherwise the visible map. |
-| **Place Detail** | Address, phone, website, Save, Directions or Add to Trip (both open the Trip Planner), and Like or Dislike, which marks a visit. |
+| **Place Detail** | Address, phone, website, Save, Directions (with the drive time from you) or Add to Trip (both open the Trip Planner), and Like or Dislike, which marks a visit. |
 | **Trip Planner** | One list: the start, stops, and final destination. Reorder anything, delete down to two rows. Per-leg and total drive time. |
 | **Destination Search** | Search-as-you-type for a destination or, with Current Location first, the start. |
 | **Saved Places** | A section in Search Home, pinned first. Tap to open, swipe to remove. |
@@ -325,6 +325,7 @@ Users can read and change only their own rows in every table except `places`.
 | Like / Dislike (Place Detail) | Supabase + copy on the phone | Changes on screen right away; a small spinner in the header while visits load | Retry row above the buttons. Offline: synced later. Refused: undone, with a message |
 | Settings | Supabase + copy on the phone | "Loading settings…" on first load only | Offline copy, or a full-screen Try Again |
 | Place Detail | Passed in from search | Nothing to load | Nothing to fail |
+| Directions drive time (Place Detail) | MapKit ETA from your location | Plain "Directions" (no spinner: the button works without it) | Plain "Directions" |
 
 Empty states are covered too ("No saved places yet", "No results"). Errors use plain language from `UserFacingError.swift`, and lost signal shows an error, not an empty list.
 
