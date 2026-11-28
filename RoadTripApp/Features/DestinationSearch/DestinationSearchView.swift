@@ -82,7 +82,8 @@ struct DestinationSearchView: View {
                 }
             }
         }
-        .searchable(text: $viewModel.query, prompt: onChooseCurrentLocation == nil ? "Where to?" : "Start from…")
+        // At the top and always showing: iOS 26 otherwise shrinks it to a magnifier at the bottom on a short screen.
+        .searchable(text: $viewModel.query, placement: .navigationBarDrawer(displayMode: .always), prompt: onChooseCurrentLocation == nil ? "Where to?" : "Start from…")
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
