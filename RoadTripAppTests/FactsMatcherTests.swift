@@ -125,6 +125,17 @@ private actor FlakyFactsBackend: PlaceFactsBackend {
     }
 }
 
+// Answers after 20 seconds no matter what: it ignores cancellation, like a stuck network wait.
+private struct DeafFactsBackend: PlaceFactsBackend {
+    func places(matching query: String, near center: CLLocationCoordinate2D,
+                radius: CLLocationDistance) async throws -> [FoursquarePlace] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 20) { continuation.resume() }
+        }
+        return []
+    }
+}
+
 private let coffee = SearchIntent(query: "coffee", category: .coffee,
                                   scope: .alongRoute(maxDetourMinutes: 10, avoidTolls: false), preferences: [])
 private let here = CLLocationCoordinate2D(latitude: 35.9, longitude: -79.0)
@@ -171,6 +182,17 @@ struct FactsAddingSourceTests {
                                                                                     longitudinalMeters: 8_000))
         // Far under the hour it would wait; loose, since a busy parallel test run delays timers.
         #expect(ContinuousClock.now - start < .seconds(30))
+        #expect(found.map(\.place.name) == ["Joe's Coffee"])
+        #expect(found.first?.facts == nil)
+    }
+
+    // Like a sign-in refresh that hangs: the call ignores cancellation, and the facts still give up on time.
+    @Test func aCallThatIgnoresCancellationIsLeftBehind() async throws {
+        let source = FactsAddingSource(base: FixedSource(found: [mapKit("Joe's Coffee")]),
+                                       facts: DeafFactsBackend(), factsLimit: .milliseconds(200))
+        let start = ContinuousClock.now
+        let found = try await source.places(matching: coffee, near: here, radius: 8_000)
+        #expect(ContinuousClock.now - start < .seconds(10))   // it stalls for 20
         #expect(found.map(\.place.name) == ["Joe's Coffee"])
         #expect(found.first?.facts == nil)
     }

@@ -40,7 +40,7 @@ Both change the live project, so tell the team first.
 
 ## Status and next steps
 
-*Last updated: November 24, 2026. Update this section whenever you finish something.*
+*Last updated: November 28, 2026. Update this section whenever you finish something.*
 
 ### Done
 
@@ -84,6 +84,7 @@ Both change the live project, so tell the team first.
 | Nov 24 | **Like** and **Dislike** on Place Detail, styled like the trip buttons: either one marks the place visited (tap the chosen one again to clear it, like the Visited list), and a line under them says when and what it does, with Remove. Liked places move up in chips and asks. A dislike now moves that one location to the bottom (with the reason "You disliked it") instead of hiding it, so it still shows when it's the only gas for miles. Visits show in Settings → Visited Places. Settings and the Visited list now say like and dislike instead of using emoji |
 | Nov 24 | Place Detail's Directions button shows the drive time from you, like Apple Maps ("Directions · 12 min"), using Avoid Tolls. Next to Add to Trip on the small screen it shortens to "12 min" with the directions icon, and the label shrinks a little instead of being cut off (plain "Directions" used to show as "Directions…" there). While it loads, if it fails, with location off, or under a minute away, the button just says Directions. It's the drive from you, not the detour shown on the card |
 | Nov 25 | A mic button on the Destination and Starting Point search: say where you're going and the words fill the search field, so suggestions appear while you talk. It stops by itself after a 2-second pause (or 15 seconds), or when you tap it again or close the search. iOS asks for Microphone and Speech Recognition the first time |
+| Nov 28 | Fixes from the demo hand-test pass (issues #53–#56 filed). The Destination and Starting Point search field shows at the top as soon as the screen opens; on iOS 26 it had shrunk to a magnifier at the bottom of the short screen (#54). Time limits now hold even when a network call ignores cancellation (`withDeadline`): Foursquare facts give up after 5 seconds, and each search circle along a route after 10, so one stalled call can't hold the whole search past its 30-second limit. "Fun dinner for a group" once timed out with nothing found (#53); it didn't happen again, so the exact cause isn't confirmed |
 
 ### Known limitations
 
@@ -120,6 +121,8 @@ Both change the live project, so tell the team first.
 
 ### Next up
 
+- Open bugs from the Nov 28 hand-test pass: coming back from Apple Maps once showed Search Home with the keyboard up (#55), and Return on an empty Favorites or Avoid field shows an error (#56)
+- DEMO.md notes: close Apple Maps' directions before tapping Go a second time (Maps adds the stops to the route it has open), and Maps names the destination by its street address
 - Verify the Apple Maps handoff on the demo phone with 0, 1, and 3 intermediate stops, including Avoid Tolls
 - Try Ask search on a real Apple Intelligence phone (the simulator took about 1 s to read an ask, and 3–9 s for the whole search)
 - Trip summary before you leave
@@ -310,7 +313,7 @@ Users can read and change only their own rows in every table except `places`.
 - **Nothing is stored.** Foursquare's terms let us keep only its IDs, so MapKit stays the place source and Foursquare only adds facts.
 - **Matching happens on the phone** (`FactsMatcher`): a MapKit place gets facts only from the one Foursquare place within 150 m whose name matches. No match, or two possible matches, means no facts.
 - **Missing fields mean "not confirmed".** `mapping.ts` turns odd fields into null, keeps 3 tips of up to 200 characters, and drops places with no ID, name, or position.
-- **If it fails, search still works,** with MapKit results only. The app waits 5 seconds at most for it, including one retry. The function gives Foursquare 2.5 seconds, so a call that hangs fails in time for the retry (normal searches take 0.5–1.1 s end to end). A timeout or lost connection is logged (`Foursquare didn't answer`), like a bad answer from Foursquare.
+- **If it fails, search still works,** with MapKit results only. The app waits 5 seconds at most for it, including one retry, even if the call ignores cancellation (`withDeadline`). The function gives Foursquare 2.5 seconds, so a call that hangs fails in time for the retry (normal searches take 0.5–1.1 s end to end). A timeout or lost connection is logged (`Foursquare didn't answer`), like a bad answer from Foursquare.
 
 ## Real data, loading, and errors
 

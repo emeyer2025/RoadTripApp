@@ -80,6 +80,8 @@ struct SearchPipeline {
     private static let searchRadius: CLLocationDistance = 8_000          // ~5 mi around each circle
     private static let maxDistanceFromRoute: CLLocationDistance = 5_000  // straight-line pre-filter
     static let maxCandidates = 10                                        // how many get a real drive time
+    // One search circle gets this long; a stalled one is skipped like a failed one, so it can't hold the rest.
+    var circleLimit: Duration = .seconds(10)
 
     var source: any PlaceSource = MapKitPlaceSource()
     var driveTimer: any DriveTimer = RouteService()
@@ -147,9 +149,11 @@ struct SearchPipeline {
         var failures = 0
         await withTaskGroup(of: Result<[Recommendation], Error>.self) { group in
             for center in centers {
-                group.addTask {
+                group.addTask { [circleLimit] in
                     do {
-                        return .success(try await source.places(matching: intent, near: center, radius: Self.searchRadius))
+                        return .success(try await withDeadline(circleLimit) {
+                            try await source.places(matching: intent, near: center, radius: Self.searchRadius)
+                        })
                     } catch {
                         return .failure(error)
                     }

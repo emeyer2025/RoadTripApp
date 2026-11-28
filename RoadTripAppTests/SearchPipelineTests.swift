@@ -40,16 +40,25 @@ private func inputs(_ settings: UserSettings = UserSettings(), feedback: [PlaceF
 private actor FakeSource: PlaceSource {
     let places: [Recommendation]
     var failing: Int   // how many calls fail before the rest succeed
+    var stalling: Int  // how many calls stall for 20 seconds, ignoring cancellation, before the rest answer
     private(set) var calls = 0
 
-    init(_ places: [Recommendation], failing: Int = 0) {
+    init(_ places: [Recommendation], failing: Int = 0, stalling: Int = 0) {
         self.places = places
         self.failing = failing
+        self.stalling = stalling
     }
 
     func places(matching intent: SearchIntent, near center: CLLocationCoordinate2D,
                 radius: CLLocationDistance) async throws -> [Recommendation] {
         calls += 1
+        if stalling > 0 {
+            stalling -= 1
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 20) { continuation.resume() }
+            }
+            return []
+        }
         if failing > 0 {
             failing -= 1
             throw URLError(.notConnectedToInternet)
@@ -215,6 +224,16 @@ struct SearchPipelineTests {
             _ = try await pipeline(FakeSource(fifteen, failing: 100))
                 .recommendations(for: food(), rankedWith: inputs(), route: route, from: nil)
         }
+    }
+
+    // A circle stuck on a call that ignores cancellation is skipped at its limit; the others still count.
+    @Test func aStalledCircleCantHoldUpTheRest() async throws {
+        var stalled = pipeline(FakeSource(fifteen, stalling: 1))
+        stalled.circleLimit = .milliseconds(200)
+        let start = ContinuousClock.now
+        let found = try await stalled.recommendations(for: food(), rankedWith: inputs(), route: route, from: nil)
+        #expect(ContinuousClock.now - start < .seconds(10))   // the stall lasts 20
+        #expect(!found.isEmpty)
     }
 
     @Test func partialResultsShowWhileLoading() async throws {

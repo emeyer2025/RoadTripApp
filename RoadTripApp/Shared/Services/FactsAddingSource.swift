@@ -34,7 +34,8 @@ struct FactsAddingSource: PlaceSource {
     private func foursquarePlaces(matching query: String, near center: CLLocationCoordinate2D,
                                   radius: CLLocationDistance) async -> [FoursquarePlace] {
         let facts = facts
-        return (try? await withTimeout(factsLimit) {
+        // withDeadline, not withTimeout: a stalled call that ignores cancellation must not hold up MapKit's places.
+        return (try? await withDeadline(factsLimit) {
             do {
                 return try await facts.places(matching: query, near: center, radius: radius)
             } catch {
