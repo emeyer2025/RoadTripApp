@@ -202,6 +202,13 @@ struct SearchHomeView: View {
             Button("Profile", systemImage: "person.crop.circle.fill", action: model.openSettings)
             .labelStyle(.iconOnly)
             .font(.title)
+
+            Image(.roadTripMark)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 28, height: 28)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
         .padding()
         .background(Color(.systemGroupedBackground))
