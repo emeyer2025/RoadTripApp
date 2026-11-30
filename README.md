@@ -40,7 +40,7 @@ Both change the live project, so tell the team first.
 
 ## Status and next steps
 
-*Last updated: November 28, 2026. Update this section whenever you finish something.*
+*Last updated: November 29, 2026. Update this section whenever you finish something.*
 
 ### Done
 
@@ -85,6 +85,7 @@ Both change the live project, so tell the team first.
 | Nov 24 | Place Detail's Directions button shows the drive time from you, like Apple Maps ("Directions · 12 min"), using Avoid Tolls. Next to Add to Trip on the small screen it shortens to "12 min" with the directions icon, and the label shrinks a little instead of being cut off (plain "Directions" used to show as "Directions…" there). While it loads, if it fails, with location off, or under a minute away, the button just says Directions. It's the drive from you, not the detour shown on the card |
 | Nov 25 | A mic button on the Destination and Starting Point search: say where you're going and the words fill the search field, so suggestions appear while you talk. It stops by itself after a 2-second pause (or 15 seconds), or when you tap it again or close the search. iOS asks for Microphone and Speech Recognition the first time |
 | Nov 28 | Fixes from the demo hand-test pass (issues #53–#56 filed). The Destination and Starting Point search field shows at the top as soon as the screen opens; on iOS 26 it had shrunk to a magnifier at the bottom of the short screen (#54). Time limits now hold even when a network call ignores cancellation (`withDeadline`): Foursquare facts give up after 5 seconds, and each search circle along a route after 10, so one stalled call can't hold the whole search past its 30-second limit. "Fun dinner for a group" once timed out with nothing found (#53); it didn't happen again, so the exact cause isn't confirmed |
+| Nov 29 | Added the RoadTrip Home Screen icon and a small RoadTrip logo beside Profile on Search Home |
 
 ### Known limitations
 
